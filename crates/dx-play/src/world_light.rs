@@ -17,12 +17,12 @@ pub struct WorldLight {
     lists: HashMap<usize, Vec<(usize, Option<(usize, usize)>)>>,
     /// Surfaces whose atlas texels differ from the static map (to restore them when their lights stop).
     changed: HashSet<usize>,
-    pub pending: Vec<(u32, u32, u32, u32, Vec<u8>)>,
+    pub pending: Vec<dx_light::AtlasRect>,
     /// Per frame index (0 the main view, then its child frames): the surfaces whose rectangle in that frame's fog atlas
     /// holds fog (cleared when their fog stops); the fog rectangles to upload, the main view's and the child frames'.
     fogged: HashMap<usize, HashSet<usize>>,
-    pub fog_pending: Vec<(u32, u32, u32, u32, Vec<u8>)>,
-    pub child_fog_pending: Vec<(usize, (u32, u32, u32, u32, Vec<u8>))>,
+    pub fog_pending: Vec<dx_light::AtlasRect>,
+    pub child_fog_pending: Vec<(usize, dx_light::AtlasRect)>,
     /// The movers' surfaces (the brush tracker's dynamic ones).
     pub(crate) movers: crate::mover_light::MoverLight,
 }
@@ -331,47 +331,47 @@ impl Session {
     }
 
     /// The fog atlas rectangles made since the last draw, for the renderer.
-    pub(crate) fn take_fog_updates(&mut self) -> Vec<(u32, u32, u32, u32, Vec<u8>)> {
+    pub(crate) fn take_fog_updates(&mut self) -> Vec<dx_light::AtlasRect> {
         self.world_light.as_mut().map(|w| std::mem::take(&mut w.fog_pending)).unwrap_or_default()
     }
 
     /// Takes the pending fog rectangles (tests, tools).
-    pub fn fog_updates(&mut self) -> Vec<(u32, u32, u32, u32, Vec<u8>)> {
+    pub fn fog_updates(&mut self) -> Vec<dx_light::AtlasRect> {
         self.take_fog_updates()
     }
 
     /// The lightmap rectangles redone since the last draw, for the renderer.
-    pub(crate) fn take_lightmap_updates(&mut self) -> Vec<(u32, u32, u32, u32, Vec<u8>)> {
+    pub(crate) fn take_lightmap_updates(&mut self) -> Vec<dx_light::AtlasRect> {
         self.world_light.as_mut().map(|w| std::mem::take(&mut w.pending)).unwrap_or_default()
     }
 
     /// The movers' lightmap rectangles redone since the last draw (brush export, rectangle), for the renderer.
-    pub(crate) fn take_mover_lightmap_updates(&mut self) -> Vec<(usize, (u32, u32, u32, u32, Vec<u8>))> {
+    pub(crate) fn take_mover_lightmap_updates(&mut self) -> Vec<(usize, dx_light::AtlasRect)> {
         self.world_light.as_mut().map(|w| std::mem::take(&mut w.movers.pending)).unwrap_or_default()
     }
 
     /// The movers' fog rectangles made since the last draw (brush export, frame index, rectangle), for the renderer.
-    pub(crate) fn take_mover_fog_updates(&mut self) -> Vec<(usize, usize, (u32, u32, u32, u32, Vec<u8>))> {
+    pub(crate) fn take_mover_fog_updates(&mut self) -> Vec<(usize, usize, dx_light::AtlasRect)> {
         self.world_light.as_mut().map(|w| std::mem::take(&mut w.movers.fog_pending)).unwrap_or_default()
     }
 
     /// Takes the pending mover fog rectangles (tests, tools).
-    pub fn mover_fog_updates(&mut self) -> Vec<(usize, usize, (u32, u32, u32, u32, Vec<u8>))> {
+    pub fn mover_fog_updates(&mut self) -> Vec<(usize, usize, dx_light::AtlasRect)> {
         self.take_mover_fog_updates()
     }
 
     /// The child frames' fog rectangles made since the last draw (frame index, rectangle), for the renderer.
-    pub(crate) fn take_child_fog_updates(&mut self) -> Vec<(usize, (u32, u32, u32, u32, Vec<u8>))> {
+    pub(crate) fn take_child_fog_updates(&mut self) -> Vec<(usize, dx_light::AtlasRect)> {
         self.world_light.as_mut().map(|w| std::mem::take(&mut w.child_fog_pending)).unwrap_or_default()
     }
 
     /// Takes the pending child frame fog rectangles (tests, tools).
-    pub fn child_fog_updates(&mut self) -> Vec<(usize, (u32, u32, u32, u32, Vec<u8>))> {
+    pub fn child_fog_updates(&mut self) -> Vec<(usize, dx_light::AtlasRect)> {
         self.take_child_fog_updates()
     }
 
     /// Takes the pending mover lightmap rectangles (tests, tools).
-    pub fn mover_lightmap_updates(&mut self) -> Vec<(usize, (u32, u32, u32, u32, Vec<u8>))> {
+    pub fn mover_lightmap_updates(&mut self) -> Vec<(usize, dx_light::AtlasRect)> {
         self.take_mover_lightmap_updates()
     }
 
@@ -381,7 +381,7 @@ impl Session {
     }
 
     /// Takes the pending lightmap rectangles (tests, tools).
-    pub fn lightmap_updates(&mut self) -> Vec<(u32, u32, u32, u32, Vec<u8>)> {
+    pub fn lightmap_updates(&mut self) -> Vec<dx_light::AtlasRect> {
         self.take_lightmap_updates()
     }
 

@@ -178,6 +178,23 @@ impl RectStaging {
     }
 }
 
+/// A procedural texture of a renderer's texture cache: its key (package, export) and its staging memory.
+pub(crate) type ProceduralSlot = ((String, usize), Staging);
+
+/// Steps the procedural textures of a cache for a frame drawn at `time` and stages their pixels. They are stepped
+/// in the order of their keys, not the cache's (a hash map's order changes from run to run): fire and water
+/// textures share one random number sequence, so the order of their steps decides their pixels.
+pub(crate) fn stage_procedurals<'a>(slots: impl Iterator<Item = &'a mut ProceduralSlot>, view: &mut dx_soft::MapView, time: f64) {
+    let mut slots: Vec<_> = slots.collect();
+    slots.sort_by(|a, b| a.0.cmp(&b.0));
+    for (key, staging) in slots {
+        if let Some((_, _, rgba, version)) = view.procedural_frame_versioned(key, time) {
+            staging.write_version(rgba, version);
+        }
+    }
+}
+
+/// Host memory a dynamic texture's new pixels pass through, one buffer per frame in flight.
 pub struct Staging {
     /// One host buffer for each frame that may be in flight, used in turn as `RectStaging`'s.
     buffers: Vec<(crate::Buffer, crate::Mapped<u8>)>,
@@ -201,8 +218,6 @@ impl Staging {
         Ok(Staging { buffers, slot: 0, width, height, dirty: false, version: None })
     }
 
-    /// New pixels (`width * height * 4` bytes): the frame's first write goes into the next buffer. Call after the
-    /// frame's slot was waited for.
     /// `write`, unless these pixels (`version`, `None`: unknown) were the last written: the texture has them already.
     pub fn write_version(&mut self, rgba: &[u8], version: Option<u64>) {
         if version.is_some() && version == self.version {
@@ -212,6 +227,8 @@ impl Staging {
         self.write(rgba);
     }
 
+    /// New pixels (`width * height * 4` bytes; other sizes are ignored): the frame's first write goes into the next
+    /// buffer. Call after the frame's slot was waited for.
     pub fn write(&mut self, rgba: &[u8]) {
         let n = (self.width * self.height * 4) as usize;
         if rgba.len() == n {

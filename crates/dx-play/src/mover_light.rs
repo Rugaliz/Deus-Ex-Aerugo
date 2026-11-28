@@ -15,7 +15,7 @@ use crate::Session;
 use dx_light::manager::{self, Illumination, LightKind};
 use std::collections::{HashMap, HashSet};
 
-type Rect = (u32, u32, u32, u32, Vec<u8>);
+use dx_light::AtlasRect;
 
 /// What a mover surface's static cache item was made for: the mover's `Region.iLeaf`, `Location`, `Rotation` (kept in
 /// the item) and the zone (part of its key).
@@ -42,11 +42,11 @@ pub(crate) struct MoverLight {
     /// Dynamic surfaces whose atlas texels differ from their static part.
     changed: HashSet<usize>,
     /// Atlas rectangles for the movers' worlds: brush export and rectangle.
-    pub pending: Vec<(usize, Rect)>,
+    pub pending: Vec<(usize, AtlasRect)>,
     /// Brush polygons (frame index, export, polygon) whose rectangle in that frame's fog atlas of the brush's world
     /// holds fog, and the fog rectangles to upload (export, frame index, rectangle).
     fogged: HashSet<(usize, usize, usize)>,
-    pub fog_pending: Vec<(usize, usize, Rect)>,
+    pub fog_pending: Vec<(usize, usize, AtlasRect)>,
 }
 
 impl MoverLight {

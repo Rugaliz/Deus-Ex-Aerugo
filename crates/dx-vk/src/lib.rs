@@ -107,6 +107,46 @@ pub const SCENE_DYNAMIC_STATES: [vk::DynamicState; 7] = [
     vk::DynamicState::STENCIL_REFERENCE,
 ];
 
+/// The parts that differ between the pipelines drawing triangles into the scene target. Everything else is the
+/// same for all of them: triangle lists, one dynamic viewport and scissor, `SCENE_DYNAMIC_STATES`, the colour format
+/// with `DEPTH_FORMAT` for depth and stencil.
+pub(crate) struct SceneTriangles<'a> {
+    pub stages: &'a [vk::PipelineShaderStageCreateInfo<'a>],
+    pub vertex_input: &'a vk::PipelineVertexInputStateCreateInfo<'a>,
+    pub raster: vk::PipelineRasterizationStateCreateInfo<'a>,
+    pub multisample: &'a vk::PipelineMultisampleStateCreateInfo<'a>,
+    pub depth: vk::PipelineDepthStencilStateCreateInfo<'a>,
+    pub blend: vk::PipelineColorBlendAttachmentState,
+    pub layout: vk::PipelineLayout,
+}
+
+/// Filled triangles, both sides drawn: the rasterizer state of most scene pipelines.
+pub(crate) fn fill_both_sides<'a>() -> vk::PipelineRasterizationStateCreateInfo<'a> {
+    vk::PipelineRasterizationStateCreateInfo::default().polygon_mode(vk::PolygonMode::FILL).cull_mode(vk::CullModeFlags::NONE).line_width(1.0)
+}
+
+/// Depth tested with `compare`, written when `write`.
+pub(crate) fn depth_test<'a>(write: bool, compare: vk::CompareOp) -> vk::PipelineDepthStencilStateCreateInfo<'a> {
+    vk::PipelineDepthStencilStateCreateInfo::default().depth_test_enable(true).depth_write_enable(write).depth_compare_op(compare)
+}
+
+/// A colour attachment's blend: `factors` (source, destination) added for the colour, as the D3D driver blends;
+/// the target's alpha is kept. `None`: no blending. `color`: whether colour is written at all.
+pub(crate) fn scene_blend(color: bool, factors: Option<(vk::BlendFactor, vk::BlendFactor)>) -> vk::PipelineColorBlendAttachmentState {
+    let att = vk::PipelineColorBlendAttachmentState::default().color_write_mask(if color { vk::ColorComponentFlags::RGBA } else { vk::ColorComponentFlags::empty() });
+    match factors {
+        Some((src, dst)) => att
+            .blend_enable(true)
+            .src_color_blend_factor(src)
+            .dst_color_blend_factor(dst)
+            .color_blend_op(vk::BlendOp::ADD)
+            .src_alpha_blend_factor(vk::BlendFactor::ZERO)
+            .dst_alpha_blend_factor(vk::BlendFactor::ONE)
+            .alpha_blend_op(vk::BlendOp::ADD),
+        None => att,
+    }
+}
+
 /// Stencil use while drawing the scene.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Stencil {
@@ -245,6 +285,31 @@ unsafe fn log_device(instance: &ash::Instance, physical: vk::PhysicalDevice, pro
 }
 
 impl Context {
+    /// Creates a pipeline that draws triangles into the scene target (see `SceneTriangles`).
+    pub(crate) unsafe fn scene_pipeline(&self, p: &SceneTriangles) -> Result<vk::Pipeline> {
+        let input_asm = vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::TRIANGLE_LIST);
+        let viewport = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);
+        let atts = [p.blend];
+        let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&atts);
+        let dyn_states = SCENE_DYNAMIC_STATES;
+        let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dyn_states);
+        let color_formats = [self.color_format()];
+        let mut rendering = vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&color_formats).depth_attachment_format(DEPTH_FORMAT).stencil_attachment_format(DEPTH_FORMAT);
+        let info = vk::GraphicsPipelineCreateInfo::default()
+            .stages(p.stages)
+            .vertex_input_state(p.vertex_input)
+            .input_assembly_state(&input_asm)
+            .viewport_state(&viewport)
+            .rasterization_state(&p.raster)
+            .multisample_state(p.multisample)
+            .depth_stencil_state(&p.depth)
+            .color_blend_state(&blend)
+            .dynamic_state(&dynamic)
+            .layout(p.layout)
+            .push_next(&mut rendering);
+        Ok(self.device.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None).map_err(|(_, e)| e)?[0])
+    }
+
     /// `validation`: enable the Khronos validation layer if it is installed (messages go to stderr).
     /// `instance_extensions`: extra extensions, e.g. the ones SDL needs for a window surface.
     pub fn new(validation: bool, instance_extensions: &[*const c_char]) -> Result<Context> {
@@ -553,7 +618,7 @@ impl Context {
     }
 
     pub fn shader_module(&self, spv: &[u8]) -> Result<vk::ShaderModule> {
-        assert!(spv.len() % 4 == 0);
+        assert!(spv.len().is_multiple_of(4));
         let words: Vec<u32> = spv.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
         unsafe { Ok(self.device.create_shader_module(&vk::ShaderModuleCreateInfo::default().code(&words), None)?) }
     }
@@ -1040,30 +1105,16 @@ impl TrianglePipeline {
                 vk::VertexInputAttributeDescription::default().location(1).format(vk::Format::R32G32B32_SFLOAT).offset(12),
             ];
             let vertex_input = vk::PipelineVertexInputStateCreateInfo::default().vertex_binding_descriptions(&bindings).vertex_attribute_descriptions(&attrs);
-            let input_asm = vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::TRIANGLE_LIST);
-            let viewport = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);
-            let raster = vk::PipelineRasterizationStateCreateInfo::default().polygon_mode(vk::PolygonMode::FILL).cull_mode(vk::CullModeFlags::NONE).line_width(1.0);
             let ms = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(cx.samples());
-            let ds = vk::PipelineDepthStencilStateCreateInfo::default().depth_test_enable(true).depth_write_enable(true).depth_compare_op(vk::CompareOp::LESS);
-            let blend_att = [vk::PipelineColorBlendAttachmentState::default().color_write_mask(vk::ColorComponentFlags::RGBA)];
-            let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&blend_att);
-            let dyn_states = crate::SCENE_DYNAMIC_STATES;
-            let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dyn_states);
-            let color_formats = [cx.color_format()];
-            let mut rendering = vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&color_formats).depth_attachment_format(DEPTH_FORMAT).stencil_attachment_format(DEPTH_FORMAT);
-            let info = vk::GraphicsPipelineCreateInfo::default()
-                .stages(&stages)
-                .vertex_input_state(&vertex_input)
-                .input_assembly_state(&input_asm)
-                .viewport_state(&viewport)
-                .rasterization_state(&raster)
-                .multisample_state(&ms)
-                .depth_stencil_state(&ds)
-                .color_blend_state(&blend)
-                .dynamic_state(&dynamic)
-                .layout(layout)
-                .push_next(&mut rendering);
-            let pipeline = cx.device.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None).map_err(|(_, e)| e)?[0];
+            let pipeline = cx.scene_pipeline(&SceneTriangles {
+                stages: &stages,
+                vertex_input: &vertex_input,
+                raster: fill_both_sides(),
+                multisample: &ms,
+                depth: depth_test(true, vk::CompareOp::LESS),
+                blend: scene_blend(true, None),
+                layout,
+            })?;
             cx.device.destroy_shader_module(vs, None);
             cx.device.destroy_shader_module(fs, None);
             Ok(TrianglePipeline { layout, pipeline })

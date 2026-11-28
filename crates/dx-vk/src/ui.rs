@@ -41,7 +41,7 @@ struct Tex {
     set_linear: vk::DescriptorSet,
     set_nearest: vk::DescriptorSet,
     /// A procedural texture: its key and the staging memory for its per-frame pixels.
-    dynamic: Option<((String, usize), Staging)>,
+    dynamic: Option<crate::texture::ProceduralSlot>,
 }
 
 /// The flags the shipped render device draws a tile with (`UD3DRenderDevice::DrawTile`, D3DDrv 10005ba0): bit 24 off,
@@ -191,17 +191,10 @@ impl UiRenderer {
     /// Steps the procedural textures in use for a frame drawn at `time` and stages their pixels (after the previous
     /// frame finished on the GPU); `record_procedural_uploads` then copies them in.
     pub fn update_procedurals(&mut self, view: &mut MapView, time: f64) {
-        // in the order of their keys, not the map's (which changes from run to run): fire and water textures share one
-        // random number sequence, so the order of their steps decides their pixels
-        let mut dynamic: Vec<_> = self.textures.values_mut().flatten().filter_map(|t| t.dynamic.as_mut()).collect();
-        dynamic.sort_by(|a, b| a.0.cmp(&b.0));
-        for (key, staging) in dynamic {
-            if let Some((_, _, rgba, version)) = view.procedural_frame_versioned(key, time) {
-                staging.write_version(rgba, version);
-            }
-        }
+        crate::texture::stage_procedurals(self.textures.values_mut().flatten().filter_map(|t| t.dynamic.as_mut()), view, time);
     }
 
+    /// Records the copies of the pixels `update_procedurals` staged (outside a render pass).
     pub fn record_procedural_uploads(&mut self, cx: &Context, cb: vk::CommandBuffer) {
         for t in self.textures.values_mut().flatten() {
             if let Some((_, staging)) = &mut t.dynamic {

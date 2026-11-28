@@ -124,7 +124,7 @@ fn lit_nodes(s: &dx_play::Session, a: u32) -> (ue_assets::model::Model, Vec<usiz
     (m.clone(), lit)
 }
 
-type Rects = Vec<(usize, (u32, u32, u32, u32, Vec<u8>))>;
+type Rects = Vec<(usize, dx_light::AtlasRect)>;
 
 /// Render's `SetupForSurf` on a mover's surface (10b06c90): a drawn surface gets the static part of its brush model's
 /// lightmap at the mover's current pose, as the brush-space bake the renderer starts from would give it; nothing is

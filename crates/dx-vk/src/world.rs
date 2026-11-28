@@ -1,6 +1,6 @@
 //! The world BSP drawn with Vulkan: one vertex/index buffer for all visible faces, one draw per (texture, masked) batch.
 use crate::texture::{GpuTexture, RectStaging, Staging};
-use crate::{Context, Offscreen, Result, DEPTH_FORMAT};
+use crate::{Context, Offscreen, Result};
 use ash::vk;
 use dx_soft::{Camera, MapView};
 use ue_assets::model::Model;
@@ -446,209 +446,18 @@ impl World {
     /// As `from_model` with lightmaps made by the caller (`lighting` then only supplies the zone ambients).
     pub fn build(cx: &Context, view: &MapView, model: &Model, lighting: Option<&dx_light::MapLighting>, maps: Option<dx_light::Lightmaps>) -> Result<World> {
         // 1. geometry, grouped by texture
-        let mut slots: HashMap<(String, usize), usize> = HashMap::new();
-        let mut tex_raw: Vec<i32> = Vec::new();
-        struct F {
-            slot: usize,
-            masked: bool,
-            blend: u8,
-            verts: Vec<WorldVertex>,
-            node: usize,
-            /// For a mirror surface: the index of its plane in `mirror_planes`.
-            mirror: Option<usize>,
-            /// An opaque mirror's plane: drawn only where no reflection is (`DrawFrame` draws an opaque mirror that
-            /// opened a child frame invisible: depth only).
-            opaque: Option<usize>,
-        }
-        let mut faces: Vec<F> = Vec::new();
-        let mut mirror_planes: Vec<[f32; 4]> = Vec::new();
-        let model_faces = model.faces();
-        let mut surf_draws: Vec<Option<SurfDraw>> = vec![None; model.surfs.len()];
-        let zone_ambient: Vec<[f32; 3]> = lighting.map(|l| l.zone_ambient.clone()).unwrap_or_default();
-        let zone_pan: Vec<[f32; 2]> = lighting.map(|l| l.zone_pan.clone()).unwrap_or_default();
-        let mut tex_flags: HashMap<i32, u32> = HashMap::new();
-        for face in &model_faces {
-            // the surface's flags with its texture's (`Texture`'s surface bools: a masked texture makes any surface it is
-            // on masked), as the walk hands them to the device
-            let mut surf = model.surfs[face.surf].clone();
-            surf.poly_flags |= *tex_flags.entry(surf.texture).or_insert_with(|| view.texture_poly_flags(surf.texture));
-            let surf = &surf;
-            // zone portals are drawn unless they are also invisible (a water surface is a visible portal between the air
-            // and the water zone; Render.dll draws a portal surface itself when PF_Invisible is clear)
-            if surf.poly_flags & PF_INVISIBLE != 0 {
-                continue;
-            }
-            let Some(key) = view.texture_key(surf.texture) else { continue };
-            let slot = *slots.entry(key).or_insert_with(|| {
-                tex_raw.push(surf.texture);
-                tex_raw.len() - 1
-            });
-            let m = model;
-            let normal = m.vectors.get(surf.v_normal as usize).copied().unwrap_or([0.0, 0.0, 1.0]);
-            let base = m.points.get(surf.p_base as usize).copied().unwrap_or([0.0; 3]);
-            let tu = m.vectors.get(surf.v_texture_u as usize).copied().unwrap_or([1.0, 0.0, 0.0]);
-            let tv = m.vectors.get(surf.v_texture_v as usize).copied().unwrap_or([0.0, 1.0, 0.0]);
-            let sm = maps.as_ref().and_then(|m| m.surfaces[face.surf]);
-            let zones = m.nodes[face.node].i_zone;
-            // a fake backdrop shows the sky drawn before the world and hides what lies behind it: depth only
-            let blend = if surf.poly_flags & PF_FAKEBACKDROP != 0 {
-                3
-            } else if surf.poly_flags & PF_TRANSLUCENT != 0 {
-                1
-            } else if surf.poly_flags & PF_MODULATED != 0 {
-                2
-            } else {
-                0
-            };
-            let d = SurfDraw { slot, masked: surf.poly_flags & PF_MASKED != 0, blend, poly_flags: surf.poly_flags, sm, pan: [surf.pan_u, surf.pan_v] };
-            surf_draws[face.surf] = Some(d);
-            let verts = surface_vertices(&face.vertices, &d, base, tu, tv, normal, zones, &zone_ambient, &zone_pan);
-            let mut mirror = None;
-            if surf.poly_flags & PF_MIRRORED != 0 {
-                // the plane of the surface, facing its visible side
-                let dist = normal[0] * base[0] + normal[1] * base[1] + normal[2] * base[2];
-                let plane = [normal[0], normal[1], normal[2], dist];
-                mirror = Some(match mirror_planes.iter().position(|q| (0..4).all(|k| (q[k] - plane[k]).abs() < 1e-3)) {
-                    Some(i) => i,
-                    None => {
-                        mirror_planes.push(plane);
-                        mirror_planes.len() - 1
-                    }
-                });
-            }
-            faces.push(F { slot, masked: d.masked, blend, verts, node: face.node, mirror, opaque: mirror.filter(|_| blend == 0) });
-        }
-        // the light blockers for ray queries (ray-traced shadows and ambient occlusion): opaque, unmasked faces
-        let rt_blas = if cx.quality().ray_traced() {
-            let (mut pos, mut idx): (Vec<[f32; 3]>, Vec<u32>) = (Vec::new(), Vec::new());
-            for f in faces.iter().filter(|f| f.blend == 0 && !f.masked && f.verts.len() >= 3) {
-                let base = pos.len() as u32;
-                pos.extend(f.verts.iter().map(|v| v.pos));
-                for k in 1..f.verts.len() as u32 - 1 {
-                    idx.extend_from_slice(&[base, base + k, base + k + 1]);
-                }
-            }
-            crate::rt::static_blas(cx, &pos, &idx)?
-        } else {
-            None
-        };
-        let face_count = faces.len();
-        faces.sort_by_key(|f| (f.opaque.is_some(), f.opaque, f.blend, f.slot, f.masked));
-        let mut vertices: Vec<WorldVertex> = Vec::new();
-        let mut indices: Vec<u32> = Vec::new();
-        let mut batches: Vec<Batch> = Vec::new();
-        let mut blended_nodes: HashMap<u32, (usize, u32, u32)> = HashMap::new();
-        let mut opaque_mirrors: Vec<(usize, Batch)> = Vec::new();
-        let mut solid_nodes: HashMap<u32, Vec<NodeDraw>> = HashMap::new();
-        for f in &faces {
-            if f.verts.len() < 3 {
-                continue;
-            }
-            // every solid face (opaque mirrors drawn plain) by node, for a child frame's own lists
-            if f.blend == 0 || f.blend == 3 {
-                solid_nodes.entry(f.node as u32).or_default().push(NodeDraw { slot: f.slot, masked: f.masked, blend: f.blend, first: indices.len() as u32, count: (f.verts.len() as u32 - 2) * 3, plane: f.opaque });
-            }
-            if let Some(plane) = f.opaque {
-                if opaque_mirrors.last().map(|(p, b)| (*p, b.texture, b.masked) != (plane, f.slot, f.masked)).unwrap_or(true) {
-                    opaque_mirrors.push((plane, Batch { texture: f.slot, masked: f.masked, blend: 0, first_index: indices.len() as u32, index_count: 0 }));
-                }
-                let base = vertices.len() as u32;
-                vertices.extend_from_slice(&f.verts);
-                for k in 1..f.verts.len() as u32 - 1 {
-                    indices.extend_from_slice(&[base, base + k, base + k + 1]);
-                }
-                let b = &mut opaque_mirrors.last_mut().unwrap().1;
-                b.index_count = indices.len() as u32 - b.first_index;
-                continue;
-            }
-            if batches.last().map(|b| (b.texture, b.masked, b.blend) != (f.slot, f.masked, f.blend)).unwrap_or(true) {
-                batches.push(Batch { texture: f.slot, masked: f.masked, blend: f.blend, first_index: indices.len() as u32, index_count: 0 });
-            }
-            if f.blend == 1 || f.blend == 2 {
-                blended_nodes.insert(f.node as u32, (batches.len() - 1, indices.len() as u32, (f.verts.len() as u32 - 2) * 3));
-            }
-            let base = vertices.len() as u32;
-            vertices.extend_from_slice(&f.verts);
-            for k in 1..f.verts.len() as u32 - 1 {
-                indices.extend_from_slice(&[base, base + k, base + k + 1]);
-            }
-            batches.last_mut().unwrap().index_count = indices.len() as u32 - batches.last().unwrap().first_index;
-        }
-        // the triangles of each mirror plane's faces again, after everything else (to mark where reflections show)
-        let mut mirror_ranges = Vec::new();
-        for plane in 0..mirror_planes.len() {
-            let first = indices.len() as u32;
-            let mut base = 0u32;
-            for f in &faces {
-                let n = f.verts.len() as u32;
-                if n >= 3 && f.mirror == Some(plane) {
-                    for k in 1..n - 1 {
-                        indices.extend_from_slice(&[base, base + k, base + k + 1]);
-                    }
-                }
-                if n >= 3 {
-                    base += n;
-                }
-            }
-            mirror_ranges.push((first, indices.len() as u32 - first));
-        }
-
-        // 2. textures; an undecodable one becomes a 1x1 magenta so it is visible
-        let mut textures = Vec::new();
-        let mut dynamic = Vec::new();
-        // per texture slot: a mod's replacement picture's size over the texture's own, as f32 bits (0: the same)
-        let mut uv_scale: Vec<u32> = Vec::new();
-        for &raw in &tex_raw {
-            // a procedural texture: one level at its own size, refreshed every frame (`update_procedurals`)
-            if let Some(key) = view.texture_key(raw).filter(|k| view.is_procedural(k)) {
-                if let Some((w, h, rgba)) = view.procedural_initial(&key) {
-                    dynamic.push((textures.len(), key, Staging::new(cx, w, h)?));
-                    textures.push(GpuTexture::new(cx, &[(w, h, rgba)])?);
-                    continue;
-                }
-            }
-            // keep the mip chain up to the first level whose pixel data is missing or the wrong size
-            let mips = view
-                .texture_mips(raw)
-                .map(|m| m.into_iter().take_while(|(w, h, px)| px.len() == (*w * *h * 4) as usize).collect::<Vec<_>>())
-                .filter(|m| !m.is_empty())
-                .unwrap_or_else(|| vec![(1, 1, vec![255, 0, 255, 255])]);
-            uv_scale.resize(textures.len(), 0);
-            uv_scale.push(replacement_scale(mips[0].0, view.texture_size(raw)));
-            textures.push(GpuTexture::new(cx, &mips)?);
-        }
-        // animated textures (`AnimNext` chains): every frame after a surface texture gets a slot of its own; the
-        // caller picks the frame shown (`set_anim_frame`, from the texture's `Get` on the viewport clock)
-        let mut anim: HashMap<usize, Vec<usize>> = HashMap::new();
-        let mut anim_keys: HashMap<(String, usize), usize> = HashMap::new();
-        for (slot, &raw) in tex_raw.iter().enumerate() {
-            let chain = view.anim_chain(raw);
-            if chain.is_empty() {
-                continue;
-            }
-            let mut slots = vec![slot];
-            for key in &chain {
-                let mips = view
-                    .texture_mips_by_key(key)
-                    .map(|m| m.into_iter().take_while(|(w, h, px)| px.len() == (*w * *h * 4) as usize).collect::<Vec<_>>())
-                    .filter(|m| !m.is_empty())
-                    .unwrap_or_else(|| vec![(1, 1, vec![255, 0, 255, 255])]);
-                slots.push(textures.len());
-                uv_scale.resize(textures.len(), 0);
-                uv_scale.push(replacement_scale(mips[0].0, view.texture_size_by_key(key)));
-                textures.push(GpuTexture::new(cx, &mips)?);
-            }
-            if let Some(k) = view.texture_key(raw) {
-                anim_keys.insert(k, slot);
-            }
-            anim.insert(slot, slots);
-        }
-
+        let mut faces = collect_faces(view, model, lighting, maps.as_ref());
+        let rt_blas = if cx.quality().ray_traced() { light_blockers(cx, &faces.faces)? } else { None };
+        let face_count = faces.faces.len();
+        let geometry = build_geometry(&mut faces.faces, faces.mirror_planes.len());
+        // 2. textures
+        let tex = upload_textures(cx, view, &faces.tex_raw)?;
+        let BuiltFaces { mirror_planes, surf_draws, zone_ambient, zone_pan, .. } = faces;
+        let Geometry { vertices, indices, batches, blended_nodes, opaque_mirrors, solid_nodes, mirror_ranges } = geometry;
+        let TextureSet { textures, dynamic, uv_scale, anim, anim_keys } = tex;
+        // 3. descriptor sets, pipelines and buffers
         unsafe {
-            let sampler = cx.device.create_sampler(
-                &cx.texture_sampler_info(false),
-                None,
-            )?;
+            let sampler = cx.device.create_sampler(&cx.texture_sampler_info(false), None)?;
             let bindings = [vk::DescriptorSetLayoutBinding::default()
                 .binding(0)
                 .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
@@ -675,9 +484,6 @@ impl World {
                 );
             }
 
-            let push = [vk::PushConstantRange::default()
-                .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT)
-                .size(std::mem::size_of::<Push>() as u32)];
             // set 1: the lightmap atlas (always bound; a 1x1 black texture when the map has none)
             let lm_sampler = cx.device.create_sampler(
                 &vk::SamplerCreateInfo::default()
@@ -714,109 +520,21 @@ impl World {
             let fog_zero_tex = GpuTexture::new(cx, &[(1, 1, vec![0; 4])])?;
             let (fog_zero_pool, fog_zero_set) = make_fog_set(cx, set_layout, lm_sampler, &fog_zero_tex)?;
             let fog_size = maps.as_ref().map(|m| (m.width, m.height)).unwrap_or((1, 1));
+            let push = [vk::PushConstantRange::default()
+                .stage_flags(vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT)
+                .size(std::mem::size_of::<Push>() as u32)];
             let set_layouts = [set_layout, set_layout, set_layout];
             let layout = cx.device.create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&set_layouts).push_constant_ranges(&push), None)?;
-            let vs = cx.shader_module(WORLD_VERT)?;
-            let fs = cx.shader_module(WORLD_FRAG)?;
-            // the picture options as specialization constants; the opaque pipeline with multisampling also draws masked
-            // texels by alpha-to-coverage
-            let q = cx.quality();
-            let a2c = q.msaa > 1;
-            let spec_map = crate::SCENE_SPEC;
-            let (data, data_a2c) = (crate::scene_spec_data(q, false), crate::scene_spec_data(q, true));
-            let spec = vk::SpecializationInfo::default().map_entries(&spec_map).data(&data);
-            let spec_a2c = vk::SpecializationInfo::default().map_entries(&spec_map).data(&data_a2c);
-            let stages = [
-                vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::VERTEX).module(vs).name(c"main"),
-                vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::FRAGMENT).module(fs).name(c"main").specialization_info(&spec),
-            ];
-            let stages_a2c = [stages[0], stages[1].specialization_info(&spec_a2c)];
-            let ms_a2c = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(cx.samples()).alpha_to_coverage_enable(true);
-            let bindings = [vk::VertexInputBindingDescription::default().stride(std::mem::size_of::<WorldVertex>() as u32).input_rate(vk::VertexInputRate::VERTEX)];
-            let attrs = [
-                vk::VertexInputAttributeDescription::default().location(0).format(vk::Format::R32G32B32_SFLOAT).offset(0),
-                vk::VertexInputAttributeDescription::default().location(1).format(vk::Format::R32G32B32_SFLOAT).offset(12),
-                vk::VertexInputAttributeDescription::default().location(2).format(vk::Format::R32G32_SFLOAT).offset(24),
-                vk::VertexInputAttributeDescription::default().location(3).format(vk::Format::R32_UINT).offset(32),
-                vk::VertexInputAttributeDescription::default().location(4).format(vk::Format::R32G32_SFLOAT).offset(36),
-                vk::VertexInputAttributeDescription::default().location(5).format(vk::Format::R32G32B32_SFLOAT).offset(44),
-                vk::VertexInputAttributeDescription::default().location(6).format(vk::Format::R32G32_SFLOAT).offset(56),
-            ];
-            let vertex_input = vk::PipelineVertexInputStateCreateInfo::default().vertex_binding_descriptions(&bindings).vertex_attribute_descriptions(&attrs);
-            let input_asm = vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::TRIANGLE_LIST);
-            let viewport = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);
-            let raster = vk::PipelineRasterizationStateCreateInfo::default().polygon_mode(vk::PolygonMode::FILL).cull_mode(vk::CullModeFlags::NONE).line_width(1.0);
-            let ms = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(cx.samples());
-            // blended surfaces use the drivers' factors and do not write depth
-            let make_full = |factors: Option<(vk::BlendFactor, vk::BlendFactor)>, color: bool, depth_write: bool, compare: vk::CompareOp, a2c: bool| -> Result<vk::Pipeline> {
-                let (stages, ms) = if a2c { (&stages_a2c, &ms_a2c) } else { (&stages, &ms) };
-                let ds = vk::PipelineDepthStencilStateCreateInfo::default()
-                    .depth_test_enable(true)
-                    .depth_write_enable(depth_write)
-                    .depth_compare_op(compare);
-                let mut att = vk::PipelineColorBlendAttachmentState::default().color_write_mask(if color { vk::ColorComponentFlags::RGBA } else { vk::ColorComponentFlags::empty() });
-                if let Some((src, dst)) = factors {
-                    att = att
-                        .blend_enable(true)
-                        .src_color_blend_factor(src)
-                        .dst_color_blend_factor(dst)
-                        .color_blend_op(vk::BlendOp::ADD)
-                        .src_alpha_blend_factor(vk::BlendFactor::ZERO)
-                        .dst_alpha_blend_factor(vk::BlendFactor::ONE)
-                        .alpha_blend_op(vk::BlendOp::ADD);
-                }
-                let blend_att = [att];
-                let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(&blend_att);
-                let dyn_states = crate::SCENE_DYNAMIC_STATES;
-                let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dyn_states);
-                let color_formats = [cx.color_format()];
-                let mut rendering = vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&color_formats).depth_attachment_format(DEPTH_FORMAT).stencil_attachment_format(DEPTH_FORMAT);
-                let info = vk::GraphicsPipelineCreateInfo::default()
-                    .stages(stages)
-                    .vertex_input_state(&vertex_input)
-                    .input_assembly_state(&input_asm)
-                    .viewport_state(&viewport)
-                    .rasterization_state(&raster)
-                    .multisample_state(ms)
-                    .depth_stencil_state(&ds)
-                    .color_blend_state(&blend)
-                    .dynamic_state(&dynamic)
-                    .layout(layout)
-                    .push_next(&mut rendering);
-                Ok(cx.device.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None).map_err(|(_, e)| e)?[0])
-            };
-            let make_with = |factors, color, depth_write, compare| make_full(factors, color, depth_write, compare, false);
-            let make = |factors: Option<(vk::BlendFactor, vk::BlendFactor)>, color: bool, depth_write: bool| make_with(factors, color, depth_write, vk::CompareOp::LESS);
-            let pipeline = make_full(None, true, true, vk::CompareOp::LESS, a2c)?;
-            let translucent = make(Some((vk::BlendFactor::ONE, vk::BlendFactor::ONE_MINUS_SRC_COLOR)), true, false)?;
-            let modulated = make(Some((vk::BlendFactor::DST_COLOR, vk::BlendFactor::SRC_COLOR)), true, false)?;
-            let backdrop = make(None, false, true)?;
-            // mirror faces into the stencil only: no colour, no depth
-            let mask = make(None, false, false)?;
-            // depth only, whatever is there (with a projection that puts everything at depth 1: `ClearZ` under a mirror)
-            let depth_far = make_with(None, false, true, vk::CompareOp::ALWAYS)?;
-            // no colour, no depth, whatever is there (giving a child frame's stencil area back)
-            let mask_always = make_with(None, false, false, vk::CompareOp::ALWAYS)?;
-            // no colour, no depth, where the faces are in front or are what the depth holds (the ray-traced passes'
-            // openings)
-            let mask_equal = make_with(None, false, false, vk::CompareOp::LESS_OR_EQUAL)?;
-            cx.device.destroy_shader_module(vs, None);
-            cx.device.destroy_shader_module(fs, None);
+            let p = make_pipelines(cx, layout)?;
 
             let vb = cx.upload(&vertices, vk::BufferUsageFlags::VERTEX_BUFFER)?;
             let ib = cx.upload(&indices, vk::BufferUsageFlags::INDEX_BUFFER)?;
-            Ok(World { anim, anim_keys, anim_frame: HashMap::new(), mirror_ranges, blended_nodes, blended_order: None, mirror_order: None, solid_mirror_order: None, main_solid: None, mask, vertices: vb, indices: ib, batches, textures, uv_scale, rt_blas, dynamic, sets, set_layout, pool, sampler, layout, pipeline, backdrop, mirror_planes, nodes: model.nodes.iter().map(|n| (n.plane, n.i_front, n.i_back, n.i_zone)).collect(), zone_visibility: model.zones.iter().map(|z| z.visibility).collect(), time: 0.0, translucent, modulated, face_count, lightmap: Some((lm_tex, lm_set, lm_sampler)), use_lightmaps: maps.is_some(), plain_textures: false, light_scale: 4.0, lightmap_info, lightmap_pool: lm_pool, lightmap_updates: if maps.is_some() { Some(RectStaging::new(cx, staging_capacity(fog_size, 8 << 20))?) } else { None }, fog: (fog_tex, fog_set), fog_frames: HashMap::new(), fog_zero: (fog_zero_tex, fog_zero_pool, fog_zero_set), fog_size, fog_bind: std::cell::Cell::new(fog_set), fog_updates: if maps.is_some() { Some(RectStaging::new(cx, staging_capacity(fog_size, 4 << 20))?) } else { None }, fog_on: true, surf_draws, zone_ambient, zone_pan, fragments: None, opaque_mirrors, depth_far, mask_always, mask_equal, solid_nodes })
+            Ok(World { anim, anim_keys, anim_frame: HashMap::new(), mirror_ranges, blended_nodes, blended_order: None, mirror_order: None, solid_mirror_order: None, main_solid: None, mask: p.mask, vertices: vb, indices: ib, batches, textures, uv_scale, rt_blas, dynamic, sets, set_layout, pool, sampler, layout, pipeline: p.pipeline, backdrop: p.backdrop, mirror_planes, nodes: model.nodes.iter().map(|n| (n.plane, n.i_front, n.i_back, n.i_zone)).collect(), zone_visibility: model.zones.iter().map(|z| z.visibility).collect(), time: 0.0, translucent: p.translucent, modulated: p.modulated, face_count, lightmap: Some((lm_tex, lm_set, lm_sampler)), use_lightmaps: maps.is_some(), plain_textures: false, light_scale: 4.0, lightmap_info, lightmap_pool: lm_pool, lightmap_updates: if maps.is_some() { Some(RectStaging::new(cx, staging_capacity(fog_size, 8 << 20))?) } else { None }, fog: (fog_tex, fog_set), fog_frames: HashMap::new(), fog_zero: (fog_zero_tex, fog_zero_pool, fog_zero_set), fog_size, fog_bind: std::cell::Cell::new(fog_set), fog_updates: if maps.is_some() { Some(RectStaging::new(cx, staging_capacity(fog_size, 4 << 20))?) } else { None }, fog_on: true, surf_draws, zone_ambient, zone_pan, fragments: None, opaque_mirrors, depth_far: p.depth_far, mask_always: p.mask_always, mask_equal: p.mask_equal, solid_nodes })
         }
     }
 
     pub fn vertex_count(&self) -> u64 {
         self.vertices.size / std::mem::size_of::<WorldVertex>() as u64
-    }
-    pub fn batch_count(&self) -> usize {
-        self.batches.len()
-    }
-    pub fn texture_count(&self) -> usize {
-        self.textures.len()
     }
 
     /// Records the world draw inside an active rendering scope (viewport and scissor already set).
@@ -938,11 +656,6 @@ impl World {
                 cx.device.cmd_draw_indexed(cb, count, 1, first, 0, 0);
             }
         }
-    }
-
-    /// The blended faces of level nodes `nodes`, one by one in that order (part of `DrawFrame`'s third list).
-    pub fn draw_nodes(&self, cx: &Context, cb: vk::CommandBuffer, cam: &Camera, aspect: f32, nodes: &[u32]) {
-        self.record_nodes(cx, cb, view_proj(cam, aspect, 1.0, 65536.0), cam.pos, nodes);
     }
 
     /// Draws the model through the lists from now on (`Some`: the fragments the walk drew this frame, in world space)
@@ -1274,12 +987,6 @@ impl World {
         self.mirror_planes.iter().copied().find(|q| q[0] * p[0] + q[1] * p[1] + q[2] * p[2] > 0.999 && (q[3] - p[3]).abs() < 0.5)
     }
 
-    /// Like `draw_from`, one pass only (a sky frame draws its solid surfaces, then its sprites and its blended list).
-    pub fn draw_from_pass(&self, cx: &Context, cb: vk::CommandBuffer, cam: &Camera, aspect: f32, pass: Pass) {
-        let vp = view_proj(cam, aspect, 1.0, 65536.0);
-        self.record_zone(cx, cb, vp, cam.pos, [0.0; 4], pass, self.visible_zones(cam.pos));
-    }
-
     /// Draws the faces of mirror plane `p` where they are visible (depth test against the solid world), without colour
     /// or depth: with `Stencil::Mark` this marks where its reflection may show.
     pub fn draw_mirror_mask(&self, cx: &Context, cb: vk::CommandBuffer, cam: &Camera, aspect: f32, p: [f32; 4]) {
@@ -1367,11 +1074,6 @@ impl World {
         }
     }
 
-    /// The animated surface textures: (head key, number of frames in its chain).
-    pub fn animated_textures(&self) -> Vec<((String, usize), usize)> {
-        self.anim_keys.iter().map(|(k, &slot)| (k.clone(), self.anim.get(&slot).map(|v| v.len()).unwrap_or(1))).collect()
-    }
-
     /// Shows frame `index` of an animated surface texture's chain (0 = the texture itself).
     pub fn set_anim_frame(&mut self, key: &(String, usize), index: usize) {
         if let Some(&slot) = self.anim_keys.get(key) {
@@ -1401,6 +1103,8 @@ impl World {
         }
     }
 
+    /// Records the copies of the pixels staged since the last frame: procedural textures, lightmaps, fog maps
+    /// (outside a render pass).
     pub fn record_procedural_uploads(&mut self, cx: &Context, cb: vk::CommandBuffer) {
         for (slot, _, staging) in &mut self.dynamic {
             staging.record_upload(cx, cb, &self.textures[*slot]);
@@ -1428,7 +1132,7 @@ impl World {
 
     /// Stages fog rectangles into the atlas of frame `frame` (0: the main view's, `update_fog`), making a child
     /// frame's atlas the first time it has fog.
-    pub fn update_frame_fog(&mut self, cx: &Context, frame: usize, rects: &[(u32, u32, u32, u32, Vec<u8>)]) -> Result<()> {
+    pub fn update_frame_fog(&mut self, cx: &Context, frame: usize, rects: &[dx_light::AtlasRect]) -> Result<()> {
         if frame == 0 {
             self.update_fog(rects);
             return Ok(());
@@ -1454,7 +1158,7 @@ impl World {
     }
 
     /// Stages fog atlas rectangles (RGBA8 as the device holds them, see `dx_light::fog_atlas_rect`).
-    pub fn update_fog(&mut self, rects: &[(u32, u32, u32, u32, Vec<u8>)]) {
+    pub fn update_fog(&mut self, rects: &[dx_light::AtlasRect]) {
         if let Some(st) = &mut self.fog_updates {
             for (x, y, w, h, rgba) in rects {
                 if !st.push(*x, *y, *w, *h, rgba) {
@@ -1465,7 +1169,7 @@ impl World {
     }
 
     /// Stages new texels (RGBA8) for atlas rectangles; call where the procedural textures are stepped.
-    pub fn update_lightmap(&mut self, rects: &[(u32, u32, u32, u32, Vec<u8>)]) {
+    pub fn update_lightmap(&mut self, rects: &[dx_light::AtlasRect]) {
         if let Some(st) = &mut self.lightmap_updates {
             for (x, y, w, h, rgba) in rects {
                 if !st.push(*x, *y, *w, *h, rgba) {
@@ -1528,6 +1232,323 @@ impl World {
         cx.destroy_buffer(self.indices);
     }
 }
+/// One drawable face of a model while `World::build` groups them.
+struct BuildFace {
+    slot: usize,
+    masked: bool,
+    blend: u8,
+    verts: Vec<WorldVertex>,
+    node: usize,
+    /// For a mirror surface: the index of its plane in `mirror_planes`.
+    mirror: Option<usize>,
+    /// An opaque mirror's plane: drawn only where no reflection is (`DrawFrame` draws an opaque mirror that opened a
+    /// child frame invisible: depth only).
+    opaque: Option<usize>,
+}
+
+/// The faces of a model as `collect_faces` finds them, with what it learns on the way.
+struct BuiltFaces {
+    faces: Vec<BuildFace>,
+    /// The texture of each slot (object reference), in the order slots were handed out.
+    tex_raw: Vec<i32>,
+    mirror_planes: Vec<[f32; 4]>,
+    surf_draws: Vec<Option<SurfDraw>>,
+    zone_ambient: Vec<[f32; 3]>,
+    zone_pan: Vec<[f32; 2]>,
+}
+
+/// The faces of `model` with their vertices, texture slots, blends and mirror planes. Invisible surfaces and those
+/// whose texture cannot be found are left out.
+fn collect_faces(view: &MapView, model: &Model, lighting: Option<&dx_light::MapLighting>, maps: Option<&dx_light::Lightmaps>) -> BuiltFaces {
+    let mut slots: HashMap<(String, usize), usize> = HashMap::new();
+    let mut tex_raw: Vec<i32> = Vec::new();
+    let mut faces: Vec<BuildFace> = Vec::new();
+    let mut mirror_planes: Vec<[f32; 4]> = Vec::new();
+    let mut surf_draws: Vec<Option<SurfDraw>> = vec![None; model.surfs.len()];
+    let zone_ambient: Vec<[f32; 3]> = lighting.map(|l| l.zone_ambient.clone()).unwrap_or_default();
+    let zone_pan: Vec<[f32; 2]> = lighting.map(|l| l.zone_pan.clone()).unwrap_or_default();
+    let mut tex_flags: HashMap<i32, u32> = HashMap::new();
+    for face in &model.faces() {
+        // the surface's flags with its texture's (`Texture`'s surface bools: a masked texture makes any surface it is
+        // on masked), as the walk hands them to the device
+        let mut surf = model.surfs[face.surf].clone();
+        surf.poly_flags |= *tex_flags.entry(surf.texture).or_insert_with(|| view.texture_poly_flags(surf.texture));
+        let surf = &surf;
+        // zone portals are drawn unless they are also invisible (a water surface is a visible portal between the air
+        // and the water zone; Render.dll draws a portal surface itself when PF_Invisible is clear)
+        if surf.poly_flags & PF_INVISIBLE != 0 {
+            continue;
+        }
+        let Some(key) = view.texture_key(surf.texture) else { continue };
+        let slot = *slots.entry(key).or_insert_with(|| {
+            tex_raw.push(surf.texture);
+            tex_raw.len() - 1
+        });
+        let m = model;
+        let normal = m.vectors.get(surf.v_normal as usize).copied().unwrap_or([0.0, 0.0, 1.0]);
+        let base = m.points.get(surf.p_base as usize).copied().unwrap_or([0.0; 3]);
+        let tu = m.vectors.get(surf.v_texture_u as usize).copied().unwrap_or([1.0, 0.0, 0.0]);
+        let tv = m.vectors.get(surf.v_texture_v as usize).copied().unwrap_or([0.0, 1.0, 0.0]);
+        let sm = maps.and_then(|m| m.surfaces[face.surf]);
+        let zones = m.nodes[face.node].i_zone;
+        // a fake backdrop shows the sky drawn before the world and hides what lies behind it: depth only
+        let blend = if surf.poly_flags & PF_FAKEBACKDROP != 0 {
+            3
+        } else if surf.poly_flags & PF_TRANSLUCENT != 0 {
+            1
+        } else if surf.poly_flags & PF_MODULATED != 0 {
+            2
+        } else {
+            0
+        };
+        let d = SurfDraw { slot, masked: surf.poly_flags & PF_MASKED != 0, blend, poly_flags: surf.poly_flags, sm, pan: [surf.pan_u, surf.pan_v] };
+        surf_draws[face.surf] = Some(d);
+        let verts = surface_vertices(&face.vertices, &d, base, tu, tv, normal, zones, &zone_ambient, &zone_pan);
+        let mut mirror = None;
+        if surf.poly_flags & PF_MIRRORED != 0 {
+            // the plane of the surface, facing its visible side
+            let dist = normal[0] * base[0] + normal[1] * base[1] + normal[2] * base[2];
+            let plane = [normal[0], normal[1], normal[2], dist];
+            mirror = Some(match mirror_planes.iter().position(|q| (0..4).all(|k| (q[k] - plane[k]).abs() < 1e-3)) {
+                Some(i) => i,
+                None => {
+                    mirror_planes.push(plane);
+                    mirror_planes.len() - 1
+                }
+            });
+        }
+        faces.push(BuildFace { slot, masked: d.masked, blend, verts, node: face.node, mirror, opaque: mirror.filter(|_| blend == 0) });
+    }
+    BuiltFaces { faces, tex_raw, mirror_planes, surf_draws, zone_ambient, zone_pan }
+}
+
+/// The light blockers for ray queries (ray-traced shadows and ambient occlusion): the opaque, unmasked faces.
+fn light_blockers(cx: &Context, faces: &[BuildFace]) -> Result<Option<crate::rt::Accel>> {
+    let (mut pos, mut idx): (Vec<[f32; 3]>, Vec<u32>) = (Vec::new(), Vec::new());
+    for f in faces.iter().filter(|f| f.blend == 0 && !f.masked && f.verts.len() >= 3) {
+        let base = pos.len() as u32;
+        pos.extend(f.verts.iter().map(|v| v.pos));
+        for k in 1..f.verts.len() as u32 - 1 {
+            idx.extend_from_slice(&[base, base + k, base + k + 1]);
+        }
+    }
+    crate::rt::static_blas(cx, &pos, &idx)
+}
+
+/// The world's vertex and index data and the ranges drawn from it.
+struct Geometry {
+    vertices: Vec<WorldVertex>,
+    indices: Vec<u32>,
+    batches: Vec<Batch>,
+    blended_nodes: HashMap<u32, (usize, u32, u32)>,
+    opaque_mirrors: Vec<(usize, Batch)>,
+    solid_nodes: HashMap<u32, Vec<NodeDraw>>,
+    mirror_ranges: Vec<(u32, u32)>,
+}
+
+/// Fans every face into triangles, sorted into batches of one texture and blend (opaque mirrors last, in runs of
+/// one plane), and records each node's ranges for the walk's lists. Then each mirror plane's triangles once more,
+/// after everything else, to mark where reflections show.
+fn build_geometry(faces: &mut [BuildFace], mirror_planes: usize) -> Geometry {
+    faces.sort_by_key(|f| (f.opaque.is_some(), f.opaque, f.blend, f.slot, f.masked));
+    let mut vertices: Vec<WorldVertex> = Vec::new();
+    let mut indices: Vec<u32> = Vec::new();
+    let mut batches: Vec<Batch> = Vec::new();
+    let mut blended_nodes: HashMap<u32, (usize, u32, u32)> = HashMap::new();
+    let mut opaque_mirrors: Vec<(usize, Batch)> = Vec::new();
+    let mut solid_nodes: HashMap<u32, Vec<NodeDraw>> = HashMap::new();
+    let fan = |vertices: &mut Vec<WorldVertex>, indices: &mut Vec<u32>, verts: &[WorldVertex]| {
+        let base = vertices.len() as u32;
+        vertices.extend_from_slice(verts);
+        for k in 1..verts.len() as u32 - 1 {
+            indices.extend_from_slice(&[base, base + k, base + k + 1]);
+        }
+    };
+    for f in faces.iter() {
+        if f.verts.len() < 3 {
+            continue;
+        }
+        // every solid face (opaque mirrors drawn plain) by node, for a child frame's own lists
+        if f.blend == 0 || f.blend == 3 {
+            solid_nodes.entry(f.node as u32).or_default().push(NodeDraw { slot: f.slot, masked: f.masked, blend: f.blend, first: indices.len() as u32, count: (f.verts.len() as u32 - 2) * 3, plane: f.opaque });
+        }
+        if let Some(plane) = f.opaque {
+            if opaque_mirrors.last().map(|(p, b)| (*p, b.texture, b.masked) != (plane, f.slot, f.masked)).unwrap_or(true) {
+                opaque_mirrors.push((plane, Batch { texture: f.slot, masked: f.masked, blend: 0, first_index: indices.len() as u32, index_count: 0 }));
+            }
+            fan(&mut vertices, &mut indices, &f.verts);
+            let b = &mut opaque_mirrors.last_mut().unwrap().1;
+            b.index_count = indices.len() as u32 - b.first_index;
+            continue;
+        }
+        if batches.last().map(|b| (b.texture, b.masked, b.blend) != (f.slot, f.masked, f.blend)).unwrap_or(true) {
+            batches.push(Batch { texture: f.slot, masked: f.masked, blend: f.blend, first_index: indices.len() as u32, index_count: 0 });
+        }
+        if f.blend == 1 || f.blend == 2 {
+            blended_nodes.insert(f.node as u32, (batches.len() - 1, indices.len() as u32, (f.verts.len() as u32 - 2) * 3));
+        }
+        fan(&mut vertices, &mut indices, &f.verts);
+        let b = batches.last_mut().unwrap();
+        b.index_count = indices.len() as u32 - b.first_index;
+    }
+    let mut mirror_ranges = Vec::new();
+    for plane in 0..mirror_planes {
+        let first = indices.len() as u32;
+        let mut base = 0u32;
+        for f in faces.iter() {
+            let n = f.verts.len() as u32;
+            if n >= 3 && f.mirror == Some(plane) {
+                for k in 1..n - 1 {
+                    indices.extend_from_slice(&[base, base + k, base + k + 1]);
+                }
+            }
+            if n >= 3 {
+                base += n;
+            }
+        }
+        mirror_ranges.push((first, indices.len() as u32 - first));
+    }
+    Geometry { vertices, indices, batches, blended_nodes, opaque_mirrors, solid_nodes, mirror_ranges }
+}
+
+/// A world's textures on the GPU.
+struct TextureSet {
+    textures: Vec<GpuTexture>,
+    dynamic: Vec<(usize, (String, usize), Staging)>,
+    uv_scale: Vec<u32>,
+    anim: HashMap<usize, Vec<usize>>,
+    anim_keys: HashMap<(String, usize), usize>,
+}
+
+/// The mip chain to upload: the levels up to the first whose pixel data is missing or the wrong size. An
+/// undecodable texture becomes a 1x1 magenta, so that it is visible.
+fn usable_mips(mips: Option<Vec<(u32, u32, Vec<u8>)>>) -> Vec<(u32, u32, Vec<u8>)> {
+    mips.map(|m| m.into_iter().take_while(|(w, h, px)| px.len() == (*w * *h * 4) as usize).collect::<Vec<_>>())
+        .filter(|m| !m.is_empty())
+        .unwrap_or_else(|| vec![(1, 1, vec![255, 0, 255, 255])])
+}
+
+/// Uploads the texture of every slot, then the frames of the animated ones.
+fn upload_textures(cx: &Context, view: &MapView, tex_raw: &[i32]) -> Result<TextureSet> {
+    let mut textures = Vec::new();
+    let mut dynamic = Vec::new();
+    // per texture slot: a mod's replacement picture's size over the texture's own, as f32 bits (0: the same)
+    let mut uv_scale: Vec<u32> = Vec::new();
+    for &raw in tex_raw {
+        // a procedural texture: one level at its own size, refreshed every frame (`update_procedurals`)
+        if let Some(key) = view.texture_key(raw).filter(|k| view.is_procedural(k)) {
+            if let Some((w, h, rgba)) = view.procedural_initial(&key) {
+                dynamic.push((textures.len(), key, Staging::new(cx, w, h)?));
+                textures.push(GpuTexture::new(cx, &[(w, h, rgba)])?);
+                continue;
+            }
+        }
+        let mips = usable_mips(view.texture_mips(raw));
+        uv_scale.resize(textures.len(), 0);
+        uv_scale.push(replacement_scale(mips[0].0, view.texture_size(raw)));
+        textures.push(GpuTexture::new(cx, &mips)?);
+    }
+    // animated textures (`AnimNext` chains): every frame after a surface texture gets a slot of its own; the caller
+    // picks the frame shown (`set_anim_frame`, from the texture's `Get` on the viewport clock)
+    let mut anim: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut anim_keys: HashMap<(String, usize), usize> = HashMap::new();
+    for (slot, &raw) in tex_raw.iter().enumerate() {
+        let chain = view.anim_chain(raw);
+        if chain.is_empty() {
+            continue;
+        }
+        let mut slots = vec![slot];
+        for key in &chain {
+            let mips = usable_mips(view.texture_mips_by_key(key));
+            slots.push(textures.len());
+            uv_scale.resize(textures.len(), 0);
+            uv_scale.push(replacement_scale(mips[0].0, view.texture_size_by_key(key)));
+            textures.push(GpuTexture::new(cx, &mips)?);
+        }
+        if let Some(k) = view.texture_key(raw) {
+            anim_keys.insert(k, slot);
+        }
+        anim.insert(slot, slots);
+    }
+    Ok(TextureSet { textures, dynamic, uv_scale, anim, anim_keys })
+}
+
+/// The world's graphics pipelines (one layout, the picture options as specialization constants).
+struct Pipelines {
+    pipeline: vk::Pipeline,
+    translucent: vk::Pipeline,
+    modulated: vk::Pipeline,
+    backdrop: vk::Pipeline,
+    mask: vk::Pipeline,
+    depth_far: vk::Pipeline,
+    mask_always: vk::Pipeline,
+    mask_equal: vk::Pipeline,
+}
+
+unsafe fn make_pipelines(cx: &Context, layout: vk::PipelineLayout) -> Result<Pipelines> {
+    let vs = cx.shader_module(WORLD_VERT)?;
+    let fs = cx.shader_module(WORLD_FRAG)?;
+    // the picture options as specialization constants; the opaque pipeline with multisampling also draws masked
+    // texels by alpha-to-coverage
+    let q = cx.quality();
+    let a2c = q.msaa > 1;
+    let spec_map = crate::SCENE_SPEC;
+    let (data, data_a2c) = (crate::scene_spec_data(q, false), crate::scene_spec_data(q, true));
+    let spec = vk::SpecializationInfo::default().map_entries(&spec_map).data(&data);
+    let spec_a2c = vk::SpecializationInfo::default().map_entries(&spec_map).data(&data_a2c);
+    let stages = [
+        vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::VERTEX).module(vs).name(c"main"),
+        vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::FRAGMENT).module(fs).name(c"main").specialization_info(&spec),
+    ];
+    let stages_a2c = [stages[0], stages[1].specialization_info(&spec_a2c)];
+    let ms_a2c = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(cx.samples()).alpha_to_coverage_enable(true);
+    let bindings = [vk::VertexInputBindingDescription::default().stride(std::mem::size_of::<WorldVertex>() as u32).input_rate(vk::VertexInputRate::VERTEX)];
+    let attrs = [
+        vk::VertexInputAttributeDescription::default().location(0).format(vk::Format::R32G32B32_SFLOAT).offset(0),
+        vk::VertexInputAttributeDescription::default().location(1).format(vk::Format::R32G32B32_SFLOAT).offset(12),
+        vk::VertexInputAttributeDescription::default().location(2).format(vk::Format::R32G32_SFLOAT).offset(24),
+        vk::VertexInputAttributeDescription::default().location(3).format(vk::Format::R32_UINT).offset(32),
+        vk::VertexInputAttributeDescription::default().location(4).format(vk::Format::R32G32_SFLOAT).offset(36),
+        vk::VertexInputAttributeDescription::default().location(5).format(vk::Format::R32G32B32_SFLOAT).offset(44),
+        vk::VertexInputAttributeDescription::default().location(6).format(vk::Format::R32G32_SFLOAT).offset(56),
+    ];
+    let vertex_input = vk::PipelineVertexInputStateCreateInfo::default().vertex_binding_descriptions(&bindings).vertex_attribute_descriptions(&attrs);
+    let ms = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(cx.samples());
+    // blended surfaces use the drivers' factors and do not write depth
+    let make_full = |factors: Option<(vk::BlendFactor, vk::BlendFactor)>, color: bool, depth_write: bool, compare: vk::CompareOp, a2c: bool| -> Result<vk::Pipeline> {
+        let (stages, ms) = if a2c { (&stages_a2c, &ms_a2c) } else { (&stages, &ms) };
+        cx.scene_pipeline(&crate::SceneTriangles {
+            stages,
+            vertex_input: &vertex_input,
+            raster: crate::fill_both_sides(),
+            multisample: ms,
+            depth: crate::depth_test(depth_write, compare),
+            blend: crate::scene_blend(color, factors),
+            layout,
+        })
+    };
+    let make_with = |factors, color, depth_write, compare| make_full(factors, color, depth_write, compare, false);
+    let make = |factors: Option<(vk::BlendFactor, vk::BlendFactor)>, color: bool, depth_write: bool| make_with(factors, color, depth_write, vk::CompareOp::LESS);
+    let p = Pipelines {
+        pipeline: make_full(None, true, true, vk::CompareOp::LESS, a2c)?,
+        translucent: make(Some((vk::BlendFactor::ONE, vk::BlendFactor::ONE_MINUS_SRC_COLOR)), true, false)?,
+        modulated: make(Some((vk::BlendFactor::DST_COLOR, vk::BlendFactor::SRC_COLOR)), true, false)?,
+        backdrop: make(None, false, true)?,
+        // mirror faces into the stencil only: no colour, no depth
+        mask: make(None, false, false)?,
+        // depth only, whatever is there (with a projection that puts everything at depth 1: `ClearZ` under a mirror)
+        depth_far: make_with(None, false, true, vk::CompareOp::ALWAYS)?,
+        // no colour, no depth, whatever is there (giving a child frame's stencil area back)
+        mask_always: make_with(None, false, false, vk::CompareOp::ALWAYS)?,
+        // no colour, no depth, where the faces are in front or are what the depth holds (the ray-traced passes'
+        // openings)
+        mask_equal: make_with(None, false, false, vk::CompareOp::LESS_OR_EQUAL)?,
+    };
+    cx.device.destroy_shader_module(vs, None);
+    cx.device.destroy_shader_module(fs, None);
+    Ok(p)
+}
+
 
 /// Bytes of a frame's staging for an atlas of `size` texels (RGBA8): every texel twice over (a frame redoes each
 /// rectangle at most once), at most `cap`. A mover's atlas is small, and every mover has a world of its own.
@@ -1569,6 +1590,16 @@ pub fn render_world(cx: &Context, world: &World, cam: &Camera, width: u32, heigh
     cx.destroy_buffer(rb);
     target.destroy(cx);
     Ok(px)
+}
+
+/// A mod's replacement picture `width` texels wide for a texture the game knows as `own` (`MapView::texture_size`):
+/// how much bigger it is, as f32 bits for the shader (0: the texture's own picture). World texture coordinates count
+/// in the game's texels, so the shader divides by the picture's size over this.
+fn replacement_scale(width: u32, own: Option<(u32, u32)>) -> u32 {
+    match own {
+        Some((w, _)) if w > 0 && w != width => (width as f32 / w as f32).to_bits(),
+        _ => 0,
+    }
 }
 
 #[cfg(test)]
@@ -1678,15 +1709,5 @@ mod tests {
         let cam = Camera { pos: [0.0; 3], pitch: 0, yaw: 16384, fov: 90.0, roll: 0 };
         let c = project(&view_proj(&cam, 1.0, 1.0, 1000.0), [0.0, 100.0, 0.0]);
         assert!(c[0].abs() < 1e-3 && c[3] > 99.0);
-    }
-}
-
-/// A mod's replacement picture `width` texels wide for a texture the game knows as `own` (`MapView::texture_size`):
-/// how much bigger it is, as f32 bits for the shader (0: the texture's own picture). World texture coordinates count
-/// in the game's texels, so the shader divides by the picture's size over this.
-fn replacement_scale(width: u32, own: Option<(u32, u32)>) -> u32 {
-    match own {
-        Some((w, _)) if w > 0 && w != width => (width as f32 / w as f32).to_bits(),
-        _ => 0,
     }
 }

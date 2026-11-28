@@ -189,7 +189,9 @@ pub fn build(lod: &LodMesh, pose: &[[f32; 3]], view: &MeshView, actor: &MeshActo
     let mut normals = vec![[0.0f32; 3]; count];
     let mut used = vec![false; count];
     let mut wedge_cache: Vec<Option<(usize, [u8; 2])>> = vec![None; lod.wedges.len()];
-    let mut faces: Vec<(usize, [(usize, [u8; 2]); 3])> = Vec::with_capacity(lod.faces.len());
+    // each face: its index and its corners (vertex, texture coordinates)
+    type Face = (usize, [(usize, [u8; 2]); 3]);
+    let mut faces: Vec<Face> = Vec::with_capacity(lod.faces.len());
     for (fi, face) in lod.faces.iter().enumerate() {
         if !full && lod.face_level.get(fi).copied().unwrap_or(0) as usize > count {
             continue;
@@ -278,10 +280,13 @@ pub fn build(lod: &LodMesh, pose: &[[f32; 3]], view: &MeshView, actor: &MeshActo
         .collect()
 }
 
+/// `shade_vertices`' answer per vertex: the unit normal, the lit colour and the fog colour.
+type ShadedVertices = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 3]>);
+
 /// The used vertices as both mesh routines finish them: unit normal (the summed face normals through the table,
 /// `eps` added to the squared length: 0.001 in `DrawLodMesh`, none in `DrawMesh`), plane offset `W = N . P`, then
-/// `Fatness` (`P += N * (Fatness / 16 - 8)` when not 128) and `Light`. Returns the unit normals and colours.
-fn shade_vertices(verts: &mut [[f32; 3]], normals: &[[f32; 3]], used: &[bool], actor: &MeshActor, lights: Option<&MeshLights>, view: &MeshView, eps: f32) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 3]>) {
+/// `Fatness` (`P += N * (Fatness / 16 - 8)` when not 128) and `Light`.
+fn shade_vertices(verts: &mut [[f32; 3]], normals: &[[f32; 3]], used: &[bool], actor: &MeshActor, lights: Option<&MeshLights>, view: &MeshView, eps: f32) -> ShadedVertices {
     let fat = if actor.fatness != 128 { Some(actor.fatness as f32 * 0.0625 - 8.0) } else { None };
     let mut lit = vec![[0.0f32; 3]; verts.len()];
     let mut fog = vec![[0.0f32; 3]; verts.len()];
@@ -316,8 +321,6 @@ fn shade_vertices(verts: &mut [[f32; 3]], normals: &[[f32; 3]], used: &[bool], a
 
 /// One corner as 10b0bab0 gets it: texture coordinates `byte / 256` (environment-mapped for `PF_Environment`), the
 /// vertex colour (the glow colour for `PF_Unlit`).
-#[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_arguments)]
 fn corner(v: usize, uv: [u8; 2], flags: u32, verts: &[[f32; 3]], unit: &[[f32; 3]], lit: &[[f32; 3]], fog: &[[f32; 3]], actor: &MeshActor, view: &MeshView) -> Corner {
     // translucent (0x4) or modulated (0x40) faces get no fog pass
     let fogged = if flags & 0x44 == 0 { fog[v] } else { [0.0; 3] };

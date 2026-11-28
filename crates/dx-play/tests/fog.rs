@@ -229,7 +229,7 @@ fn movers_seen_through_a_volumetric_light_get_fog_maps() {
             s.mark_rendered(&Camera { pos: spot, pitch, yaw, fov: 90.0, roll: 0 });
             let dynamic: Vec<usize> = s.fog_draws().into_iter().map(|(si, _)| si).filter(|&si| si >= level_surfs).collect();
             // the main view's (frame 0)
-            let rects: Vec<(usize, (u32, u32, u32, u32, Vec<u8>))> = s.mover_fog_updates().into_iter().filter(|e| e.1 == 0).map(|(e, _, r)| (e, r)).collect();
+            let rects: Vec<(usize, dx_light::AtlasRect)> = s.mover_fog_updates().into_iter().filter(|e| e.1 == 0).map(|(e, _, r)| (e, r)).collect();
             // every fogged mover surface sent a rectangle (bytes doubled, a `BORDER`-texel border)
             assert_eq!(rects.len(), dynamic.len());
             if !rects.iter().any(|(_, r)| r.4.chunks(4).any(|t| t[3] > 0)) {
@@ -242,7 +242,7 @@ fn movers_seen_through_a_volumetric_light_get_fog_maps() {
             // looking the other way: no fog draw on the mover, its rectangles cleared
             s.mark_rendered(&Camera { pos: spot, pitch: 0, yaw: (yaw + 32768) & 0xffff, fov: 90.0, roll: 0 });
             let still: Vec<usize> = s.fog_draws().into_iter().map(|(si, _)| si).filter(|&si| si >= level_surfs).collect();
-            let cleared: Vec<(usize, (u32, u32, u32, u32, Vec<u8>))> = s.mover_fog_updates().into_iter().filter(|e| e.1 == 0).map(|(e, _, r)| (e, r)).collect();
+            let cleared: Vec<(usize, dx_light::AtlasRect)> = s.mover_fog_updates().into_iter().filter(|e| e.1 == 0).map(|(e, _, r)| (e, r)).collect();
             assert!(still.is_empty());
             assert_eq!(cleared.len(), rects.len());
             assert!(cleared.iter().all(|(e, r)| rects.iter().any(|(e2, _)| e2 == e) && r.4.iter().all(|&b| b == 0)));
@@ -284,8 +284,8 @@ fn mirror_frames_make_their_own_fog_maps() {
         let level_surfs = model.surfs.len();
         let Some(fi) = (1..s.vis_frames().len()).find(|&fi| s.frame_fog_draws(fi).iter().any(|(si, _)| *si < level_surfs)) else { continue };
         let draws: Vec<usize> = s.frame_fog_draws(fi).into_iter().map(|(si, _)| si).filter(|&si| si < level_surfs).collect();
-        let rects: Vec<(usize, (u32, u32, u32, u32, Vec<u8>))> = s.child_fog_updates();
-        let mine: Vec<&(u32, u32, u32, u32, Vec<u8>)> = rects.iter().filter(|(f, _)| *f == fi).map(|(_, r)| r).collect();
+        let rects: Vec<(usize, dx_light::AtlasRect)> = s.child_fog_updates();
+        let mine: Vec<&dx_light::AtlasRect> = rects.iter().filter(|(f, _)| *f == fi).map(|(_, r)| r).collect();
         // one rectangle per fogged level surface of the frame (the lightmap's size plus a border), fog in some
         assert_eq!(mine.len(), draws.len());
         for &si in &draws {

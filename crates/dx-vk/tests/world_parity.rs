@@ -11,7 +11,7 @@ fn parity(cx: &Context, game: &Path, map: &str, w: u32, h: u32) -> (f64, f64) {
     let (loc, rot) = view.find_actor("PlayerStart").unwrap();
     let cam = Camera { pos: [loc[0], loc[1], loc[2] + 40.0], pitch: 0, yaw: rot[1] as i32, fov: 90.0, roll: 0 };
     let soft = view.render(&cam, w, h).rgba;
-    let world = World::new(cx, &mut view, None).unwrap();
+    let world = World::new(cx, &view, None).unwrap();
     let vk = render_world(cx, &world, &cam, w, h).unwrap();
     world.destroy(cx);
     let (mut cover_diff, mut color_sum, mut both) = (0usize, 0u64, 0usize);

@@ -661,6 +661,10 @@ fn record_ui(cx: &Context, world: &World, movers: Movers, actors_gpu: &mut Actor
     ui.0.draw_flash(cx, cb, target.width, target.height);
 }
 
+/// The movers drawn through the frame lists: fragments per brush export, the movers' dynamic nodes (node ->
+/// export and fragment), and the nodes the main frame drew.
+pub type MoverLists = (HashMap<usize, Vec<crate::world::Fragment>>, HashMap<u32, (usize, usize)>, Vec<u32>);
+
 /// Everything the game hands the renderer for one frame (RENDER_THREAD.md phase 2), applied in one place
 /// (`Renderer::apply`) just before the frame is recorded, so that a renderer on its own thread can be given it whole.
 /// What it does not carry are the resource operations that need the map's data (new movers' brushes, textures and
@@ -676,7 +680,7 @@ pub struct FramePacket {
     pub movers: Vec<(usize, Placement)>,
     /// The movers drawn through the lists: fragments per brush export, their dynamic nodes, the ones the main frame
     /// drew (`None`: every mover whole).
-    pub mover_lists: Option<(HashMap<usize, Vec<crate::world::Fragment>>, HashMap<u32, (usize, usize)>, Vec<u32>)>,
+    pub mover_lists: Option<MoverLists>,
     pub blended_order: Option<Vec<u32>>,
     pub mirror_order: Option<Vec<u32>>,
     pub solid_mirror_order: Option<Vec<u32>>,
@@ -687,11 +691,11 @@ pub struct FramePacket {
     pub ui_actors: Vec<UiActors>,
     /// Animated textures' current frames (texture key, frame index).
     pub anim_frames: Vec<((String, usize), usize)>,
-    pub lightmap_updates: Vec<(u32, u32, u32, u32, Vec<u8>)>,
-    pub mover_lightmap_updates: Vec<(usize, (u32, u32, u32, u32, Vec<u8>))>,
-    pub mover_fog_updates: Vec<(usize, usize, (u32, u32, u32, u32, Vec<u8>))>,
-    pub child_fog_updates: Vec<(usize, (u32, u32, u32, u32, Vec<u8>))>,
-    pub fog_updates: Vec<(u32, u32, u32, u32, Vec<u8>)>,
+    pub lightmap_updates: Vec<dx_light::AtlasRect>,
+    pub mover_lightmap_updates: Vec<(usize, dx_light::AtlasRect)>,
+    pub mover_fog_updates: Vec<(usize, usize, dx_light::AtlasRect)>,
+    pub child_fog_updates: Vec<(usize, dx_light::AtlasRect)>,
+    pub fog_updates: Vec<dx_light::AtlasRect>,
     /// Lightmaps wanted (drawn when the map has them).
     pub lightmaps: bool,
     pub world_time: f32,
@@ -712,7 +716,7 @@ pub struct Renderer {
     /// The window system's `DrawActor`s for this frame (set together with `ui_quads`).
     pub ui_actors: Vec<UiActors>,
     /// World lightmap rectangles redone this frame (atlas x, y, w, h, RGBA8); set before `render`/`render_present`.
-    pub lightmap_updates: Vec<(u32, u32, u32, u32, Vec<u8>)>,
+    pub lightmap_updates: Vec<dx_light::AtlasRect>,
     /// The main view's child frames from the walk (`None`: the sky and the nearest mirrors drawn the old way).
     pub child_views: Option<Vec<ChildView>>,
     /// The movers drawn through the lists this frame: per brush export its fragments (`None`: every mover whole).
@@ -724,13 +728,13 @@ pub struct Renderer {
     /// The layout the last frame left the render target's colour image in (`None` before the first frame).
     target_layout: Option<vk::ImageLayout>,
     /// Lightmap rectangles for the movers' worlds (brush export, rectangle).
-    pub mover_lightmap_updates: Vec<(usize, (u32, u32, u32, u32, Vec<u8>))>,
+    pub mover_lightmap_updates: Vec<(usize, dx_light::AtlasRect)>,
     /// Fog atlas rectangles for the movers' worlds (brush export, frame index of the walk, rectangle).
-    pub mover_fog_updates: Vec<(usize, usize, (u32, u32, u32, u32, Vec<u8>))>,
+    pub mover_fog_updates: Vec<(usize, usize, dx_light::AtlasRect)>,
     /// Fog atlas rectangles of the child frames (frame index of the walk, rectangle).
-    pub child_fog_updates: Vec<(usize, (u32, u32, u32, u32, Vec<u8>))>,
+    pub child_fog_updates: Vec<(usize, dx_light::AtlasRect)>,
     /// Fog atlas rectangles for this frame (`dx_light::fog_atlas_rect`).
-    pub fog_updates: Vec<(u32, u32, u32, u32, Vec<u8>)>,
+    pub fog_updates: Vec<dx_light::AtlasRect>,
     target: Option<(Offscreen, Option<Buffer>)>,
     /// Location of the map's `SkyZoneInfo`: surfaces flagged as fake backdrop show the world seen from here with the player's view direction.
     pub sky: Option<Sky>,
@@ -1593,6 +1597,13 @@ fn record_rt_post(cx: &Context, world: &World, cb: vk::CommandBuffer, target: &O
     }
 }
 
+/// The renderer can be handed to a thread of its own (docs: RENDER_THREAD.md).
+#[allow(dead_code)]
+fn renderer_is_send() {
+    fn send<T: Send>() {}
+    send::<Renderer>();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1625,11 +1636,4 @@ mod tests {
         assert_eq!(merge_fixtures(&[(0.5, 0), (0.45, 1), (0.6, 2)], |i| places[i]), vec![(0.95, 0), (0.6, 2)]);
         assert_eq!(shadow_lamps(&[(0.8, 3)]), vec![(3, 1.0)]);
     }
-}
-
-/// The renderer can be handed to a thread of its own (docs: RENDER_THREAD.md).
-#[allow(dead_code)]
-fn renderer_is_send() {
-    fn send<T: Send>() {}
-    send::<Renderer>();
 }

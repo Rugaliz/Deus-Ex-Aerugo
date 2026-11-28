@@ -4,7 +4,7 @@
 //! decals are drawn from push constants and the per-frame slot buffer.
 use crate::lodmesh::{self, MeshActor, MeshLights, MeshView, PF_ENVIRONMENT, PF_MASKED, PF_MODULATED, PF_NO_SMOOTH, PF_TRANSLUCENT};
 use crate::texture::{GpuTexture, Staging};
-use crate::{Buffer, Context, Result, DEPTH_FORMAT};
+use crate::{Buffer, Context, Result};
 use ash::vk;
 use dx_soft::mesh::MeshData;
 use dx_soft::{ActorDraw, Camera, MapView};
@@ -134,7 +134,7 @@ struct Tex {
     /// The texture's own `PF_Masked` (what `DrawLodMesh` adds to a face's flags).
     masked: bool,
     /// A procedural texture: its key and the staging memory for its per-frame pixels.
-    dynamic: Option<((String, usize), Staging)>,
+    dynamic: Option<crate::texture::ProceduralSlot>,
 }
 
 /// Textures by object path and how they are uploaded: `TEX_PLAIN`, `TEX_MASKED` (palette index 0 transparent for a
@@ -286,18 +286,16 @@ pub fn mat_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
     o
 }
 
-/// Model matrix (column-major) of an actor: mesh space -> world, with uniform scale.
-pub fn model_matrix(d: &ActorDraw) -> [f32; 16] {
-    let ax = rotation_axes(d.rotation);
-    let mut m = [0.0; 16];
-    for (c, a) in ax.iter().enumerate() {
-        for r in 0..3 {
-            m[c * 4 + r] = a[r] * d.scale;
-        }
-    }
-    m[12..15].copy_from_slice(&d.location);
-    m[15] = 1.0;
-    m
+/// The vertex attributes of `LodVertex`, as the mesh and detail shaders read them.
+fn lod_vertex_attributes() -> [vk::VertexInputAttributeDescription; 6] {
+    [
+        vk::VertexInputAttributeDescription::default().location(0).format(vk::Format::R32G32B32_SFLOAT).offset(0),
+        vk::VertexInputAttributeDescription::default().location(1).format(vk::Format::R32G32_SFLOAT).offset(12),
+        vk::VertexInputAttributeDescription::default().location(2).format(vk::Format::R32G32B32_SFLOAT).offset(20),
+        vk::VertexInputAttributeDescription::default().location(3).format(vk::Format::R32G32B32_SFLOAT).offset(32),
+        vk::VertexInputAttributeDescription::default().location(4).format(vk::Format::R32G32B32_SFLOAT).offset(44),
+        vk::VertexInputAttributeDescription::default().location(5).format(vk::Format::R32_UINT).offset(56),
+    ]
 }
 
 impl ActorRenderer {
@@ -377,54 +375,22 @@ impl ActorRenderer {
                 let frag = vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::FRAGMENT).module(fs).name(c"main").specialization_info(if a2c { &spec_a2c } else { &spec });
                 let stages = [vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::VERTEX).module(vs).name(c"main"), frag];
                 let bindings = [vk::VertexInputBindingDescription::default().stride(std::mem::size_of::<LodVertex>() as u32).input_rate(vk::VertexInputRate::VERTEX)];
-                let attrs = [
-                    vk::VertexInputAttributeDescription::default().location(0).format(vk::Format::R32G32B32_SFLOAT).offset(0),
-                    vk::VertexInputAttributeDescription::default().location(1).format(vk::Format::R32G32_SFLOAT).offset(12),
-                    vk::VertexInputAttributeDescription::default().location(2).format(vk::Format::R32G32B32_SFLOAT).offset(20),
-                    vk::VertexInputAttributeDescription::default().location(3).format(vk::Format::R32G32B32_SFLOAT).offset(32),
-                    vk::VertexInputAttributeDescription::default().location(4).format(vk::Format::R32G32B32_SFLOAT).offset(44),
-                    vk::VertexInputAttributeDescription::default().location(5).format(vk::Format::R32_UINT).offset(56),
-                ];
+                let attrs = lod_vertex_attributes();
                 let vertex_input = if sprite {
                     vk::PipelineVertexInputStateCreateInfo::default()
                 } else {
                     vk::PipelineVertexInputStateCreateInfo::default().vertex_binding_descriptions(&bindings).vertex_attribute_descriptions(&attrs)
                 };
-                let input_asm = vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::TRIANGLE_LIST);
-                let viewport = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);
-                let raster = vk::PipelineRasterizationStateCreateInfo::default().polygon_mode(vk::PolygonMode::FILL).cull_mode(vk::CullModeFlags::NONE).line_width(1.0);
                 let ms = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(cx.samples()).alpha_to_coverage_enable(a2c);
-                let ds = vk::PipelineDepthStencilStateCreateInfo::default().depth_test_enable(true).depth_write_enable(blend.is_none()).depth_compare_op(vk::CompareOp::LESS);
-                let mut att = vk::PipelineColorBlendAttachmentState::default().color_write_mask(vk::ColorComponentFlags::RGBA);
-                if let Some((src, dst)) = blend {
-                    att = att
-                        .blend_enable(true)
-                        .src_color_blend_factor(src)
-                        .dst_color_blend_factor(dst)
-                        .color_blend_op(vk::BlendOp::ADD)
-                        .src_alpha_blend_factor(vk::BlendFactor::ZERO)
-                        .dst_alpha_blend_factor(vk::BlendFactor::ONE)
-                        .alpha_blend_op(vk::BlendOp::ADD);
-                }
-                let atts = [att];
-                let blend_state = vk::PipelineColorBlendStateCreateInfo::default().attachments(&atts);
-                let dyn_states = crate::SCENE_DYNAMIC_STATES;
-                let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dyn_states);
-                let color_formats = [cx.color_format()];
-                let mut rendering = vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&color_formats).depth_attachment_format(DEPTH_FORMAT).stencil_attachment_format(DEPTH_FORMAT);
-                let info = vk::GraphicsPipelineCreateInfo::default()
-                    .stages(&stages)
-                    .vertex_input_state(&vertex_input)
-                    .input_assembly_state(&input_asm)
-                    .viewport_state(&viewport)
-                    .rasterization_state(&raster)
-                    .multisample_state(&ms)
-                    .depth_stencil_state(&ds)
-                    .color_blend_state(&blend_state)
-                    .dynamic_state(&dynamic)
-                    .layout(layout)
-                    .push_next(&mut rendering);
-                Ok(cx.device.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None).map_err(|(_, e)| e)?[0])
+                cx.scene_pipeline(&crate::SceneTriangles {
+                    stages: &stages,
+                    vertex_input: &vertex_input,
+                    raster: crate::fill_both_sides(),
+                    multisample: &ms,
+                    depth: crate::depth_test(blend.is_none(), vk::CompareOp::LESS),
+                    blend: crate::scene_blend(true, blend),
+                    layout,
+                })
             };
             // `SetBlending`: opaque writes depth; translucent ONE / INVSRCCOLOR, modulated DESTCOLOR / SRCCOLOR (texture *
             // scene * 2, so mid-grey leaves it unchanged), both without depth writes
@@ -438,54 +404,19 @@ impl ActorRenderer {
                     vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::FRAGMENT).module(detail_fs).name(c"main"),
                 ];
                 let bindings = [vk::VertexInputBindingDescription::default().stride(std::mem::size_of::<LodVertex>() as u32).input_rate(vk::VertexInputRate::VERTEX)];
-                let attrs = [
-                    vk::VertexInputAttributeDescription::default().location(0).format(vk::Format::R32G32B32_SFLOAT).offset(0),
-                    vk::VertexInputAttributeDescription::default().location(1).format(vk::Format::R32G32_SFLOAT).offset(12),
-                    vk::VertexInputAttributeDescription::default().location(2).format(vk::Format::R32G32B32_SFLOAT).offset(20),
-                    vk::VertexInputAttributeDescription::default().location(3).format(vk::Format::R32G32B32_SFLOAT).offset(32),
-                    vk::VertexInputAttributeDescription::default().location(4).format(vk::Format::R32G32B32_SFLOAT).offset(44),
-                    vk::VertexInputAttributeDescription::default().location(5).format(vk::Format::R32_UINT).offset(56),
-                ];
+                let attrs = lod_vertex_attributes();
                 let vertex_input = vk::PipelineVertexInputStateCreateInfo::default().vertex_binding_descriptions(&bindings).vertex_attribute_descriptions(&attrs);
-                let input_asm = vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::TRIANGLE_LIST);
-                let viewport = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);
-                let raster = vk::PipelineRasterizationStateCreateInfo::default()
-                    .polygon_mode(vk::PolygonMode::FILL)
-                    .cull_mode(vk::CullModeFlags::NONE)
-                    .line_width(1.0)
-                    .depth_bias_enable(true)
-                    .depth_bias_constant_factor(-15.0)
-                    .depth_bias_slope_factor(-1.0);
                 let ms = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(cx.samples());
-                let ds = vk::PipelineDepthStencilStateCreateInfo::default().depth_test_enable(true).depth_write_enable(false).depth_compare_op(vk::CompareOp::LESS_OR_EQUAL);
-                let att = vk::PipelineColorBlendAttachmentState::default()
-                    .color_write_mask(vk::ColorComponentFlags::RGBA)
-                    .blend_enable(true)
-                    .src_color_blend_factor(vk::BlendFactor::DST_COLOR)
-                    .dst_color_blend_factor(vk::BlendFactor::SRC_COLOR)
-                    .color_blend_op(vk::BlendOp::ADD)
-                    .src_alpha_blend_factor(vk::BlendFactor::ZERO)
-                    .dst_alpha_blend_factor(vk::BlendFactor::ONE)
-                    .alpha_blend_op(vk::BlendOp::ADD);
-                let atts = [att];
-                let blend_state = vk::PipelineColorBlendStateCreateInfo::default().attachments(&atts);
-                let dyn_states = crate::SCENE_DYNAMIC_STATES;
-                let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dyn_states);
-                let color_formats = [cx.color_format()];
-                let mut rendering = vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&color_formats).depth_attachment_format(DEPTH_FORMAT).stencil_attachment_format(DEPTH_FORMAT);
-                let info = vk::GraphicsPipelineCreateInfo::default()
-                    .stages(&stages)
-                    .vertex_input_state(&vertex_input)
-                    .input_assembly_state(&input_asm)
-                    .viewport_state(&viewport)
-                    .rasterization_state(&raster)
-                    .multisample_state(&ms)
-                    .depth_stencil_state(&ds)
-                    .color_blend_state(&blend_state)
-                    .dynamic_state(&dynamic)
-                    .layout(lod_layout)
-                    .push_next(&mut rendering);
-                cx.device.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None).map_err(|(_, e)| e)?[0]
+                // modulated, with a depth bias towards the eye: it lies on surfaces that are already drawn
+                cx.scene_pipeline(&crate::SceneTriangles {
+                    stages: &stages,
+                    vertex_input: &vertex_input,
+                    raster: crate::fill_both_sides().depth_bias_enable(true).depth_bias_constant_factor(-15.0).depth_bias_slope_factor(-1.0),
+                    multisample: &ms,
+                    depth: crate::depth_test(false, vk::CompareOp::LESS_OR_EQUAL),
+                    blend: crate::scene_blend(true, Some((vk::BlendFactor::DST_COLOR, vk::BlendFactor::SRC_COLOR))),
+                    layout: lod_layout,
+                })?
             };
             cx.device.destroy_shader_module(detail_fs, None);
             let sprite_opaque = make(true, None)?;
@@ -502,40 +433,16 @@ impl ActorRenderer {
                     vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::VERTEX).module(dvs).name(c"main"),
                     vk::PipelineShaderStageCreateInfo::default().stage(vk::ShaderStageFlags::FRAGMENT).module(dfs).name(c"main"),
                 ];
-                let vertex_input = vk::PipelineVertexInputStateCreateInfo::default();
-                let input_asm = vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::TRIANGLE_LIST);
-                let viewport = vk::PipelineViewportStateCreateInfo::default().viewport_count(1).scissor_count(1);
-                let raster = vk::PipelineRasterizationStateCreateInfo::default().polygon_mode(vk::PolygonMode::FILL).cull_mode(vk::CullModeFlags::NONE).line_width(1.0);
                 let ms = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(cx.samples());
-                let ds = vk::PipelineDepthStencilStateCreateInfo::default().depth_test_enable(true).depth_write_enable(false).depth_compare_op(vk::CompareOp::LESS);
-                let att = vk::PipelineColorBlendAttachmentState::default()
-                    .color_write_mask(vk::ColorComponentFlags::RGBA)
-                    .blend_enable(true)
-                    .src_color_blend_factor(vk::BlendFactor::DST_COLOR)
-                    .dst_color_blend_factor(vk::BlendFactor::SRC_COLOR)
-                    .color_blend_op(vk::BlendOp::ADD)
-                    .src_alpha_blend_factor(vk::BlendFactor::ZERO)
-                    .dst_alpha_blend_factor(vk::BlendFactor::ONE)
-                    .alpha_blend_op(vk::BlendOp::ADD);
-                let atts = [att];
-                let blend_state = vk::PipelineColorBlendStateCreateInfo::default().attachments(&atts);
-                let dyn_states = crate::SCENE_DYNAMIC_STATES;
-                let dynamic = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&dyn_states);
-                let color_formats = [cx.color_format()];
-                let mut rendering = vk::PipelineRenderingCreateInfo::default().color_attachment_formats(&color_formats).depth_attachment_format(DEPTH_FORMAT).stencil_attachment_format(DEPTH_FORMAT);
-                let info = vk::GraphicsPipelineCreateInfo::default()
-                    .stages(&stages)
-                    .vertex_input_state(&vertex_input)
-                    .input_assembly_state(&input_asm)
-                    .viewport_state(&viewport)
-                    .rasterization_state(&raster)
-                    .multisample_state(&ms)
-                    .depth_stencil_state(&ds)
-                    .color_blend_state(&blend_state)
-                    .dynamic_state(&dynamic)
-                    .layout(decal_layout)
-                    .push_next(&mut rendering);
-                cx.device.create_graphics_pipelines(vk::PipelineCache::null(), &[info], None).map_err(|(_, e)| e)?[0]
+                cx.scene_pipeline(&crate::SceneTriangles {
+                    stages: &stages,
+                    vertex_input: &vk::PipelineVertexInputStateCreateInfo::default(),
+                    raster: crate::fill_both_sides(),
+                    multisample: &ms,
+                    depth: crate::depth_test(false, vk::CompareOp::LESS),
+                    blend: crate::scene_blend(true, Some((vk::BlendFactor::DST_COLOR, vk::BlendFactor::SRC_COLOR))),
+                    layout: decal_layout,
+                })?
             };
             for m in [vs, fs, svs, sfs, dvs, dfs] {
                 cx.device.destroy_shader_module(m, None);
@@ -941,7 +848,8 @@ impl ActorRenderer {
         let mut runs: Vec<(vk::DescriptorSet, Kind, bool, usize, usize)> = Vec::new();
         let mut verts: Vec<LodVertex> = Vec::with_capacity(tris.len() * 3);
         // each face's textures by its slot and whether it is an environment face, looked up once per draw
-        let mut faces: Vec<((u16, bool), Option<(&Tex, Option<&Tex>)>)> = Vec::new();
+        type FaceTextures<'t> = ((u16, bool), Option<(&'t Tex, Option<&'t Tex>)>);
+        let mut faces: Vec<FaceTextures> = Vec::new();
         for t in tris.iter() {
             let face = (t.slot, t.flags & PF_ENVIRONMENT != 0);
             let found = match faces.iter().find(|f| f.0 == face) {
@@ -1180,17 +1088,10 @@ impl ActorRenderer {
     /// Steps the procedural textures in use for a frame drawn at `time` and stages their pixels (after the previous
     /// frame finished on the GPU); `record_procedural_uploads` then copies them in.
     pub fn update_procedurals(&mut self, view: &mut MapView, time: f64) {
-        // in the order of their keys, not the map's (which changes from run to run): fire and water textures share one
-        // random number sequence, so the order of their steps decides their pixels
-        let mut dynamic: Vec<_> = self.textures.values_mut().flatten().filter_map(|t| t.dynamic.as_mut()).collect();
-        dynamic.sort_by(|a, b| a.0.cmp(&b.0));
-        for (key, staging) in dynamic {
-            if let Some((_, _, rgba, version)) = view.procedural_frame_versioned(key, time) {
-                staging.write_version(rgba, version);
-            }
-        }
+        crate::texture::stage_procedurals(self.textures.values_mut().flatten().filter_map(|t| t.dynamic.as_mut()), view, time);
     }
 
+    /// Records the copies of the pixels `update_procedurals` staged (outside a render pass).
     pub fn record_procedural_uploads(&mut self, cx: &Context, cb: vk::CommandBuffer) {
         for t in self.textures.values_mut().flatten() {
             if let Some((_, staging)) = &mut t.dynamic {

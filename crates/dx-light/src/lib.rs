@@ -176,8 +176,11 @@ impl SurfaceMap {
     }
 }
 
+/// A rectangle of a lightmap or fog atlas to upload: x, y, width, height and its RGBA8 pixels, row-major.
+pub type AtlasRect = (u32, u32, u32, u32, Vec<u8>);
+
 /// The atlas rectangle of a surface with its replicated border (x, y, w, h, RGBA8) for `texels` (`w * h`, row-major).
-pub fn atlas_rect(sm: &SurfaceMap, texels: &[[u8; 3]]) -> (u32, u32, u32, u32, Vec<u8>) {
+pub fn atlas_rect(sm: &SurfaceMap, texels: &[[u8; 3]]) -> AtlasRect {
     let (w, h) = (sm.w as i32, sm.h as i32);
     let b = BORDER as i32;
     let mut rgba = Vec::with_capacity(((w + 2 * b) * (h + 2 * b) * 4) as usize);
@@ -193,7 +196,7 @@ pub fn atlas_rect(sm: &SurfaceMap, texels: &[[u8; 3]]) -> (u32, u32, u32, u32, V
 /// The fog atlas rectangle of a surface (same place as its lightmap) for its 7-bit RGBA fog map, as the Direct3D
 /// driver uploads it: every byte doubled (D3DDrv's RGBA7 to A8R8G8B8 conversion, 10002120), border replicated.
 /// `None` writes zeros: the fog pass then leaves the pixel unchanged (blend `ONE, INVSRCALPHA`).
-pub fn fog_atlas_rect(sm: &SurfaceMap, texels: Option<&[[u8; 4]]>) -> (u32, u32, u32, u32, Vec<u8>) {
+pub fn fog_atlas_rect(sm: &SurfaceMap, texels: Option<&[[u8; 4]]>) -> AtlasRect {
     let (w, h) = (sm.w as i32, sm.h as i32);
     let b = BORDER as i32;
     let mut rgba = Vec::with_capacity(((w + 2 * b) * (h + 2 * b) * 4) as usize);
