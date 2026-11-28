@@ -3,32 +3,11 @@
 //! only at newlines (the caret is not placed inside wrapped lines), the clipboard is internal to the port, no sounds.
 
 use crate::ui_gc::GcState;
-use crate::ui_widgets::color_arg;
+use crate::ui_args::color_arg;
 use crate::{Value, Vm, VmError};
+use crate::ui_args::{bl, fl, iv, ob};
 
 type Res<T> = Result<T, VmError>;
-
-fn fl(a: &[Value], i: usize, d: f32) -> f32 {
-    match a.get(i) {
-        None | Some(Value::Void) => d,
-        Some(v) => v.as_f32().unwrap_or(d),
-    }
-}
-fn iv(a: &[Value], i: usize) -> i32 {
-    a.get(i).and_then(Value::as_i32).unwrap_or(0)
-}
-fn bl(a: &[Value], i: usize, d: bool) -> bool {
-    match a.get(i) {
-        Some(Value::Void) | None => d,
-        Some(v) => v.as_bool().unwrap_or(d),
-    }
-}
-fn ob(a: &[Value], i: usize) -> u32 {
-    match a.get(i) {
-        Some(Value::Obj(r)) => *r,
-        _ => 0,
-    }
-}
 
 /// One undo record (`XEditWindow::AddUndo`): at `pos`, the text `old` was replaced by `new`.
 #[derive(Debug, Clone, Default)]
@@ -664,14 +643,12 @@ impl Vm {
                     _ => None,
                 };
                 if let Some(c) = ch {
-                    if self.wb_pub(w, "bEditable") && c != '`' && c != '~' && c >= ' ' {
-                        if self.edit_insert_text(w, &c.to_string(), true, false) {
-                            // `XEditWindow::KeyPressed`: the type sound after a character went in
-                            let s = self.wo_pub(w, "typeSound");
-                            let v = self.wf_pub(w, "soundVolume");
-                            self.edit_play_sound(w, s, v, 1.0);
-                            return Some(Value::Bool(true));
-                        }
+                    if self.wb_pub(w, "bEditable") && c != '`' && c != '~' && c >= ' ' && self.edit_insert_text(w, &c.to_string(), true, false) {
+                        // `XEditWindow::KeyPressed`: the type sound after a character went in
+                        let s = self.wo_pub(w, "typeSound");
+                        let v = self.wf_pub(w, "soundVolume");
+                        self.edit_play_sound(w, s, v, 1.0);
+                        return Some(Value::Bool(true));
                     }
                 }
                 Some(r)

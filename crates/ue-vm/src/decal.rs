@@ -122,10 +122,16 @@ pub fn touched_nodes(m: &Model, gen: u64, surf: usize, verts: &[Vec3; 4]) -> Vec
     out
 }
 
+/// A decal's pieces: one polygon per surface it lies on, each corner's position and texture coordinates.
+pub type DecalPieces = Vec<Vec<(Vec3, [f32; 2])>>;
+
+/// `touched_nodes`' index: (model generation, model address, node count) and each surface's nodes.
+type SurfNodes = ((u64, usize, usize), Vec<Vec<u32>>);
+
 thread_local! {
     /// `touched_nodes`' index: the model it was made for (`Vm::world_model_gen`, address, node count) and each surface's
     /// nodes.
-    static SURF_NODES: std::cell::RefCell<((u64, usize, usize), Vec<Vec<u32>>)> = std::cell::RefCell::new(((u64::MAX, 0, 0), Vec::new()));
+    static SURF_NODES: std::cell::RefCell<SurfNodes> = const { std::cell::RefCell::new(((u64::MAX, 0, 0), Vec::new())) };
 }
 
 /// The polygon `poly` clipped to node `node`'s polygon (surface normal `n`), as `FUN_103e9340` does it.
@@ -351,7 +357,7 @@ impl Vm {
     /// surface when it lists none): the square clipped to the node's polygon, lifted 0.75 along the unit surface normal;
     /// texel coordinates from the square's first corner: `U = (P - V0) . unit(V1 - V0) / DrawScale`, `V` the same along
     /// `V3 - V0`. (The engine clips to the node's on-screen polygon each frame; the depth test does the rest here.)
-    pub fn decal_pieces(&mut self, a: u32) -> Vec<Vec<(Vec3, [f32; 2])>> {
+    pub fn decal_pieces(&mut self, a: u32) -> DecalPieces {
         let scale = self.fp(a, "DrawScale");
         let gen = self.world_model_gen;
         if let Some((g, s, pieces)) = self.decal_pieces_cache.get(&a) {
@@ -364,7 +370,7 @@ impl Vm {
         out
     }
 
-    fn clip_decal_pieces(&self, a: u32, draw_scale: f32) -> Vec<Vec<(Vec3, [f32; 2])>> {
+    fn clip_decal_pieces(&self, a: u32, draw_scale: f32) -> DecalPieces {
         let mut out = Vec::new();
         let Some(place) = self.decals.get(&a) else { return out };
         let Some(model) = self.world_model.as_ref() else { return out };

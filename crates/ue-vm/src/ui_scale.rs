@@ -3,27 +3,9 @@
 //! slice: until then the manager lays out whatever children it has and forwards nothing to a scale.
 
 use crate::{Value, Vm, VmError};
+use crate::ui_args::{bl, fl, ob};
 
 type Res<T> = Result<T, VmError>;
-
-fn fl(a: &[Value], i: usize, d: f32) -> f32 {
-    match a.get(i) {
-        None | Some(Value::Void) => d,
-        Some(v) => v.as_f32().unwrap_or(d),
-    }
-}
-fn bl(a: &[Value], i: usize, d: bool) -> bool {
-    match a.get(i) {
-        Some(Value::Void) | None => d,
-        Some(v) => v.as_bool().unwrap_or(d),
-    }
-}
-fn ob(a: &[Value], i: usize) -> u32 {
-    match a.get(i) {
-        Some(Value::Obj(r)) => *r,
-        _ => 0,
-    }
-}
 
 impl Vm {
     pub(crate) fn scale_manager_init(&mut self, w: u32) {

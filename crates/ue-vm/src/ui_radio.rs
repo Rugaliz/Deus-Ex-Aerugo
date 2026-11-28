@@ -4,15 +4,9 @@
 
 use crate::ui_widgets::Kind;
 use crate::{Value, Vm, VmError};
+use crate::ui_args::ob;
 
 type Res<T> = Result<T, VmError>;
-
-fn ob(a: &[Value], i: usize) -> u32 {
-    match a.get(i) {
-        Some(Value::Obj(r)) => *r,
-        _ => 0,
-    }
-}
 
 impl Vm {
     pub(crate) fn radio_init(&mut self, w: u32) {

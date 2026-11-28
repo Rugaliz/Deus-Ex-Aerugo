@@ -42,8 +42,7 @@ impl Vm {
         let o = self.offsets();
         let region_off = self.region_offsets().region;
         let zone = self.u32_at(a, region_off);
-        let lit;
-        if !self.bp(a, "bUnlit") {
+        let lit = if !self.bp(a, "bUnlit") {
             let mut sum = 0.0;
             let lights: Vec<u32> = (0..self.objects.len()).map(crate::inst_ref).filter(|&r| r != a && self.is_live(r) && self.class_of(r).map(|c| self.is_actor_class(c)).unwrap_or(false)).collect();
             for l in lights {
@@ -67,10 +66,10 @@ impl Vm {
                 let v = light_value(self.u8p(l, "LightBrightness"), self.u8p(l, "LightSaturation"));
                 sum += v * falloff;
             }
-            lit = sum * 0.5;
+            sum * 0.5
         } else {
-            lit = 1.0;
-        }
+            1.0
+        };
         let ambient = light_value(self.u8p(zone, "AmbientBrightness"), self.u8p(zone, "AmbientSaturation"));
         (ambient + ambient + lit).clamp(0.0, 1.0)
     }

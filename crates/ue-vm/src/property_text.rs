@@ -266,7 +266,7 @@ impl Vm {
         let mut v = found.unwrap_or(0);
         // a class property keeps only classes derived from its meta class
         if let (Target::Class { meta, .. }, true) = (&def.target, v != 0) {
-            let meta = self.reg.class_by_path(&self.reg.obj_path(*meta).to_string());
+            let meta = self.reg.class_by_path(self.reg.obj_path(*meta));
             let is_class = ref_instance(v).is_none() && self.reg.class_by_path(self.reg.obj_path(ue_registry::ObjId(v))).is_some();
             let fits = is_class && match (self.class_of_ref(v), meta) {
                 (Some(c), Some(m)) => self.is_a(c, m),

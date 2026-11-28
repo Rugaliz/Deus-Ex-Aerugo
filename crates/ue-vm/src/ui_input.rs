@@ -874,21 +874,6 @@ impl Vm {
         true
     }
 
-    /// `XRootWindow::SetMouseDelta`: relative mouse movement in root units (fast movements are doubled).
-    pub fn ui_mouse_delta(&mut self, pawn: u32, dx: f32, dy: f32) -> bool {
-        let root = self.ui_player_root(pawn);
-        if root == 0 || self.wi_pub(root, "handleMouseRef") == 0 {
-            return false;
-        }
-        let (mut dx, mut dy) = (dx, dy);
-        if dx.abs() > 2.0 || dy.abs() > 2.0 {
-            dx *= 2.0;
-            dy *= 2.0;
-        }
-        let (mx, my) = (self.wf_pub(root, "mouseX"), self.wf_pub(root, "mouseY"));
-        self.ui_handle_mouse(root, mx + dx, my + dy)
-    }
-
     /// `XRootWindow::SetMousePosition`: absolute cursor position in root units.
     pub fn ui_mouse_position(&mut self, pawn: u32, x: f32, y: f32) -> bool {
         let root = self.ui_player_root(pawn);

@@ -311,7 +311,7 @@ impl Vm {
             if alpha <= 1.0 {
                 dt = 0.0;
             } else {
-                dt = (alpha - 1.0) / (alpha - before) * dt;
+                dt *= (alpha - 1.0) / (alpha - before);
                 alpha = 1.0;
             }
             let mut shaped = alpha;

@@ -3,6 +3,7 @@
 //! gets the native behaviour; the script events of the derived class run where the original native code runs them.
 
 use crate::{Value, Vm, VmError};
+use crate::ui_args::{bl, color_arg, fl, iv, ob};
 
 type Res<T> = Result<T, VmError>;
 
@@ -28,22 +29,6 @@ pub(crate) enum Kind {
     Computer,
     Radio,
     Viewport,
-}
-
-fn fl(a: &[Value], i: usize, d: f32) -> f32 {
-    match a.get(i) {
-        None | Some(Value::Void) => d,
-        Some(v) => v.as_f32().unwrap_or(d),
-    }
-}
-fn bl(a: &[Value], i: usize, d: bool) -> bool {
-    match a.get(i) {
-        Some(Value::Void) | None => d,
-        Some(v) => v.as_bool().unwrap_or(d),
-    }
-}
-fn iv(a: &[Value], i: usize) -> i32 {
-    a.get(i).and_then(Value::as_i32).unwrap_or(0)
 }
 
 impl Vm {
@@ -924,7 +909,7 @@ impl Vm {
                 rows[row].2 -= 1;
                 if rows[row].2 < 1 {
                     y = vm;
-                    x = rows[row].0 as f32 + major + x;
+                    x += rows[row].0 as f32 + major;
                     row += 1;
                 }
             } else {
@@ -941,7 +926,7 @@ impl Vm {
                 rows[row].2 -= 1;
                 if rows[row].2 < 1 {
                     x = hm;
-                    y = rows[row].0 as f32 + major + y;
+                    y += rows[row].0 as f32 + major;
                     row += 1;
                 }
             }
@@ -1016,20 +1001,6 @@ pub struct ButtonInfo {
 impl Default for ButtonInfo {
     fn default() -> Self {
         ButtonInfo { texture: [0; 6], tile: [[255; 4]; 6], text: [[0, 255, 0, 255]; 6] }
-    }
-}
-
-pub(crate) fn color_arg(a: &[Value], i: usize) -> [u8; 4] {
-    match a.get(i) {
-        Some(Value::Struct(_, b)) if b.len() >= 4 => [b[0], b[1], b[2], b[3]],
-        _ => [0, 0, 0, 0],
-    }
-}
-
-fn obj_arg(a: &[Value], i: usize) -> u32 {
-    match a.get(i) {
-        Some(Value::Obj(r)) => *r,
-        _ => 0,
     }
 }
 
@@ -1240,7 +1211,7 @@ impl Vm {
             "SetButtonTextures" if has(Kind::Button) => {
                 let info = self.ui.buttons.entry(this).or_default();
                 for i in 0..6 {
-                    info.texture[i] = obj_arg(a, i);
+                    info.texture[i] = ob(a, i);
                 }
                 self.button_change_appearance(this);
                 Value::Void
@@ -1272,8 +1243,8 @@ impl Vm {
                 Value::Void
             }
             "SetButtonSounds" if has(Kind::Button) => {
-                self.set_o_pub(this, "pressSound", obj_arg(a, 0));
-                self.set_o_pub(this, "clickSound", obj_arg(a, 1));
+                self.set_o_pub(this, "pressSound", ob(a, 0));
+                self.set_o_pub(this, "clickSound", ob(a, 1));
                 Value::Void
             }
             "ActivateButton" if has(Kind::Button) => {
@@ -1316,14 +1287,14 @@ impl Vm {
                 Value::Void
             }
             "SetToggleSounds" if has(Kind::Toggle) => {
-                self.set_o_pub(this, "enableSound", obj_arg(a, 0));
-                self.set_o_pub(this, "disableSound", obj_arg(a, 1));
+                self.set_o_pub(this, "enableSound", ob(a, 0));
+                self.set_o_pub(this, "disableSound", ob(a, 1));
                 Value::Void
             }
             // ---- CheckboxWindow
             "SetCheckboxTextures" if has(Kind::Checkbox) => {
-                self.set_o_pub(this, "toggleOff", obj_arg(a, 0));
-                self.set_o_pub(this, "toggleOn", obj_arg(a, 1));
+                self.set_o_pub(this, "toggleOff", ob(a, 0));
+                self.set_o_pub(this, "toggleOn", ob(a, 1));
                 self.set_f_pub(this, "textureWidth", fl(a, 2, 0.0));
                 self.set_f_pub(this, "textureHeight", fl(a, 3, 0.0));
                 reconfigure = true;
@@ -1352,7 +1323,7 @@ impl Vm {
             // ---- BorderWindow
             "SetBorders" if has(Kind::Border) => {
                 for (i, n) in ["borderTopLeft", "borderTopRight", "borderBottomLeft", "borderBottomRight", "borderLeft", "borderRight", "borderTop", "borderBottom", "center"].iter().enumerate() {
-                    self.set_o_pub(this, n, obj_arg(a, i));
+                    self.set_o_pub(this, n, ob(a, i));
                 }
                 self.border_compute_margins(this);
                 reconfigure = true;
@@ -1376,7 +1347,7 @@ impl Vm {
             }
             "SetMoveCursors" if has(Kind::Border) => {
                 for (i, n) in ["moveCursor", "hMoveCursor", "vMoveCursor", "tlMoveCursor", "trMoveCursor"].iter().enumerate() {
-                    self.set_o_pub(this, n, obj_arg(a, i));
+                    self.set_o_pub(this, n, ob(a, i));
                 }
                 Value::Void
             }

@@ -145,7 +145,7 @@ fn parse_next(s: &mut &str) {
 /// `ReadToken` of the property importers (Core 10164cb0): a quoted string (`\\` is a backslash, `\xx` a hex
 /// character code), an identifier (letters, digits, `_`, `-`, and `.` when `dotted`), or else the one character
 /// under the cursor (not consumed). `None` for an unterminated or overlong token.
-pub(crate) fn read_token<'a>(s: &'a str, max: usize, dotted: bool) -> Option<(String, &'a str)> {
+pub(crate) fn read_token(s: &str, max: usize, dotted: bool) -> Option<(String, &str)> {
     let mut out = String::new();
     if let Some(body) = s.strip_prefix('"') {
         let hex = |c: Option<char>| c.and_then(|c| c.to_digit(16)).unwrap_or(0);

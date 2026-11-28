@@ -18,7 +18,7 @@ pub struct GameDir {
 
 /// The order of a Windows directory listing (NTFS, and Wine's sorted listings): names compared upper-cased.
 pub fn listing_order(v: &mut [String]) {
-    v.sort_by(|a, b| a.to_uppercase().cmp(&b.to_uppercase()));
+    v.sort_by_key(|a| a.to_uppercase());
 }
 
 /// The index `GetNewSaveFileIndex` (DeusEx 10017cc0) reads from a listed name: the text after `Save` and ONE more

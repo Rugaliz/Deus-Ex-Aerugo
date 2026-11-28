@@ -6,7 +6,7 @@
 
 use crate::Light;
 use std::sync::OnceLock;
-use ue_math::{sin_tab, sub};
+use ue_math::{ftol, sin_tab, sub};
 
 type V3 = [f32; 3];
 
@@ -341,11 +341,6 @@ fn spatial(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &[u8], out: &mut [
             }
         }
     }
-}
-
-/// `_ftol`: truncation toward zero, low 32 bits.
-fn ftol(x: f64) -> i32 {
-    (x as i64) as i32
 }
 
 /// `(cos(angle) + 1) / 2` through the engine sine table: the angle is `ftol(x * 65536 / -2pi)` rotator units.

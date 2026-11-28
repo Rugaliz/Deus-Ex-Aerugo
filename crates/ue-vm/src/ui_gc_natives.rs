@@ -1,36 +1,9 @@
 //! The script-callable natives of the `GC` class, and `GetGC`/`ReleaseGC` of windows. See `ui_gc.rs`.
 
 use crate::{Value, Vm, VmError};
+use crate::ui_args::{bl, color_arg, fl, iv, ob};
 
 type Res<T> = Result<T, VmError>;
-
-fn fl(a: &[Value], i: usize, d: f32) -> f32 {
-    match a.get(i) {
-        None | Some(Value::Void) => d,
-        Some(v) => v.as_f32().unwrap_or(d),
-    }
-}
-fn bl(a: &[Value], i: usize, d: bool) -> bool {
-    match a.get(i) {
-        Some(Value::Void) | None => d,
-        Some(v) => v.as_bool().unwrap_or(d),
-    }
-}
-fn iv(a: &[Value], i: usize) -> i32 {
-    a.get(i).and_then(Value::as_i32).unwrap_or(0)
-}
-fn ob(a: &[Value], i: usize) -> u32 {
-    match a.get(i) {
-        Some(Value::Obj(r)) => *r,
-        _ => 0,
-    }
-}
-fn col(a: &[Value], i: usize) -> [u8; 4] {
-    match a.get(i) {
-        Some(Value::Struct(_, b)) if b.len() >= 4 => [b[0], b[1], b[2], b[3]],
-        _ => [0, 0, 0, 0],
-    }
-}
 
 impl Vm {
     pub(crate) fn native_gc(&mut self, this: u32, name: &str, a: &mut Vec<Value>) -> Option<Res<Value>> {
@@ -94,11 +67,11 @@ impl Vm {
             }
             "IsModulationEnabled" => Bool(self.gc_state(this).modulated),
             "SetTileColor" => {
-                self.gc_mut(this).tile_color = col(a, 0);
+                self.gc_mut(this).tile_color = color_arg(a, 0);
                 Void
             }
             "SetTextColor" => {
-                self.gc_mut(this).text_color = col(a, 0);
+                self.gc_mut(this).text_color = color_arg(a, 0);
                 Void
             }
             "GetTileColor" | "GetTextColor" => {

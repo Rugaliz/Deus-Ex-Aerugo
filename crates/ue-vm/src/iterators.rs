@@ -257,7 +257,7 @@ impl Vm {
                 // no class: every actor
                 let base_class = base;
                 let radius = match float_arg(args, 2) {
-                    r if r == 0.0 => 1000.0,
+                    0.0 => 1000.0,
                     r => r,
                 };
                 let loc = vec_arg(args, 3).unwrap_or_else(|| self.vec_at(this, o.location));

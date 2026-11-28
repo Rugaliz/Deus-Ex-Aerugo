@@ -1,7 +1,7 @@
 //! Interpreter: evaluates compiled expression trees against object and frame memory.
 
 use crate::ir::*;
-use crate::{inst_ref, natives, ref_instance, Mem, Value, Vm, VmError};
+use crate::{natives, ref_instance, Mem, Value, Vm, VmError};
 use ue_package::object::PropertyKind;
 use ue_registry::{ClassId, FuncLoc, PropDef, Target};
 
@@ -408,7 +408,7 @@ impl Vm {
 
     // ---- expressions ---------------------------------------------------------------------------------------
 
-    pub(crate) fn eval<'c>(&mut self, f: &mut Frame, e: &'c Expr) -> Res<Value> {
+    pub(crate) fn eval(&mut self, f: &mut Frame, e: &Expr) -> Res<Value> {
         Ok(match e {
             Expr::Nothing => Value::Void,
             Expr::Int(i) => Value::Int(*i),
@@ -594,7 +594,7 @@ impl Vm {
 
     /// Evaluates arguments (resolving out parameters to places), calls, and copies out parameters back.
     #[allow(dead_code)]
-    fn invoke<'c>(&mut self, f: &mut Frame, loc: FuncLoc, args: &'c [Expr]) -> Res<Value> {
+    fn invoke(&mut self, f: &mut Frame, loc: FuncLoc, args: &[Expr]) -> Res<Value> {
         let plan = self.call_plan(loc);
         self.invoke_planned(f, loc, &plan, args)
     }
@@ -646,7 +646,7 @@ impl Vm {
             }
         }
         self.native_array_out = None;
-        let ret = if self.profile_on { self.call_function(this, loc, &mut vals)? } else { self.call_planned(this, &plan, &mut vals)? };
+        let ret = if self.profile_on { self.call_function(this, loc, &mut vals)? } else { self.call_planned(this, plan, &mut vals)? };
         for (i, n, l) in outs {
             if let Some(l) = l {
                 for k in 0..n.min(l.def.dim.max(1)) {
@@ -926,7 +926,7 @@ impl Vm {
         Ok((items, end, outs, None))
     }
 
-    fn iter_assign<'c>(&mut self, f: &mut Frame, items: &[Vec<Value>], idx: usize, outs: &[Option<&'c Expr>]) -> Res<()> {
+    fn iter_assign(&mut self, f: &mut Frame, items: &[Vec<Value>], idx: usize, outs: &[Option<&Expr>]) -> Res<()> {
         for (k, e) in outs.iter().enumerate() {
             if let (Some(e), Some(v)) = (e, items[idx].get(k)) {
                 if let Some(l) = self.place_of_expr(f, e)? {
@@ -938,7 +938,7 @@ impl Vm {
     }
 
     /// Writes the values an iterator leaves in its out-parameters when it runs out (`Void` entries are left alone).
-    fn iter_assign_end<'c>(&mut self, f: &mut Frame, end: &[Value], outs: &[Option<&'c Expr>]) -> Res<()> {
+    fn iter_assign_end(&mut self, f: &mut Frame, end: &[Value], outs: &[Option<&Expr>]) -> Res<()> {
         for (k, e) in outs.iter().enumerate() {
             if let (Some(e), Some(v)) = (e, end.get(k)) {
                 if *v == Value::Void {
@@ -1132,10 +1132,6 @@ impl Vm {
             _ => true,
         })
     }
-}
-
-pub(crate) fn _keep(_: u32) -> u32 {
-    inst_ref(0)
 }
 
 /// `DX_VM_TRACE=1` prints every script function call (entry only) to stderr; for debugging script flow.

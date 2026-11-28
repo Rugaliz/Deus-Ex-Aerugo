@@ -4,12 +4,10 @@
 //! Extension.dll.
 
 use crate::{Value, Vm, VmError};
+use crate::ui_args::iv;
 
 type Res<T> = Result<T, VmError>;
 
-fn iv(a: &[Value], i: usize) -> i32 {
-    a.get(i).and_then(Value::as_i32).unwrap_or(0)
-}
 /// Optional bool arguments of the clip window natives default to true.
 fn bl(a: &[Value], i: usize) -> bool {
     match a.get(i) {

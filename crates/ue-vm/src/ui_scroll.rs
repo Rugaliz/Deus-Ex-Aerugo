@@ -2,27 +2,9 @@
 //! arrow buttons and a span scale each). Ported from the `XScrollAreaWindow` functions of Extension.dll.
 
 use crate::{Value, Vm, VmError};
+use crate::ui_args::{bl, fl, ob};
 
 type Res<T> = Result<T, VmError>;
-
-fn fl(a: &[Value], i: usize, d: f32) -> f32 {
-    match a.get(i) {
-        None | Some(Value::Void) => d,
-        Some(v) => v.as_f32().unwrap_or(d),
-    }
-}
-fn bl(a: &[Value], i: usize, d: bool) -> bool {
-    match a.get(i) {
-        Some(Value::Void) | None => d,
-        Some(v) => v.as_bool().unwrap_or(d),
-    }
-}
-fn ob(a: &[Value], i: usize) -> u32 {
-    match a.get(i) {
-        Some(Value::Obj(r)) => *r,
-        _ => 0,
-    }
-}
 
 const KEY_WHEEL_UP: i32 = 0xec;
 const KEY_WHEEL_DOWN: i32 = 0xed;

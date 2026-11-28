@@ -18,7 +18,7 @@ pub struct CanvasFrame {
 
 /// MSVC `_ftol` (truncation).
 fn ftol(v: f32) -> i32 {
-    crate::route::ftol(v as f64)
+    ue_math::ftol(v as f64)
 }
 
 /// The poly flags of a canvas `Style` (`STY_None` 1 = invisible, `STY_Translucent` 4, `STY_Modulated` 0x40, else 0;

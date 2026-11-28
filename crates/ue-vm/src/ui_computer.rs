@@ -6,33 +6,12 @@
 //! single-key wait is in `VirtualKeyPressed`); graphics queued by
 //! `PrintGraphic` are drawn at their cell or pixel position.
 
-use crate::ui_widgets::color_arg;
+use crate::ui_args::color_arg;
 use crate::{Value, Vm, VmError};
 use std::collections::VecDeque;
+use crate::ui_args::{bl, fl, iv, ob};
 
 type Res<T> = Result<T, VmError>;
-
-fn fl(a: &[Value], i: usize, d: f32) -> f32 {
-    match a.get(i) {
-        None | Some(Value::Void) => d,
-        Some(v) => v.as_f32().unwrap_or(d),
-    }
-}
-fn iv(a: &[Value], i: usize) -> i32 {
-    a.get(i).and_then(Value::as_i32).unwrap_or(0)
-}
-fn bl(a: &[Value], i: usize, d: bool) -> bool {
-    match a.get(i) {
-        Some(Value::Void) | None => d,
-        Some(v) => v.as_bool().unwrap_or(d),
-    }
-}
-fn ob(a: &[Value], i: usize) -> u32 {
-    match a.get(i) {
-        Some(Value::Obj(r)) => *r,
-        _ => 0,
-    }
-}
 
 #[derive(Debug, Clone)]
 enum What {

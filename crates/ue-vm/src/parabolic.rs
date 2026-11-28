@@ -61,7 +61,7 @@ impl Vm {
         let mut region = self.point_region(pos);
         let mut iterations = 0i32;
         let mut done = false;
-        let landed = |vel: Vec3| bounce.then(|| dot(vel, vel) < landing_speed * landing_speed).unwrap_or(true);
+        let landed = |vel: Vec3| !bounce || dot(vel, vel) < landing_speed * landing_speed;
         loop {
             if done {
                 return Ok((iterations as f32 * dt, pos));

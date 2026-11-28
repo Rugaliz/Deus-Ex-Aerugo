@@ -13,6 +13,7 @@ use ue_assets::audio::{load_music, load_sound};
 use ue_assets::files::GameFiles;
 use ue_vm::ai::SoundEvent;
 use ue_vm::{Value, Vm};
+use ue_math::ftol;
 
 /// One channel record (0x40 bytes in the original, sounds.md 2.2). Channel `i` plays on effect voice `i`.
 #[derive(Debug, Clone, Default)]
@@ -88,14 +89,6 @@ fn is_ambient(id: i32) -> bool {
 }
 fn is_talk(id: i32) -> bool {
     matches!(id & 0xf, 10 | 11)
-}
-
-/// `_ftol`: truncation, the low 32 bits.
-fn ftol(x: f64) -> i32 {
-    if x.is_nan() {
-        return i32::MIN;
-    }
-    (x as i64) as i32
 }
 
 impl Audio {

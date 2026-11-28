@@ -1,27 +1,9 @@
 //! The script-callable natives of the window classes (`Window`, `RootWindow`, `ModalWindow`). See `ui.rs`.
 
 use crate::{Value, Vm, VmError};
+use crate::ui_args::{bl, fl, ob};
 
 type Res<T> = Result<T, VmError>;
-
-fn fl(a: &[Value], i: usize, d: f32) -> f32 {
-    match a.get(i) {
-        None | Some(Value::Void) => d,
-        Some(v) => v.as_f32().unwrap_or(d),
-    }
-}
-fn bl(a: &[Value], i: usize, d: bool) -> bool {
-    match a.get(i) {
-        Some(Value::Void) | None => d,
-        Some(v) => v.as_bool().unwrap_or(d),
-    }
-}
-fn ob(a: &[Value], i: usize) -> u32 {
-    match a.get(i) {
-        Some(Value::Obj(r)) => *r,
-        _ => 0,
-    }
-}
 
 /// `XWindow::ConvertScriptString`: the script's `|n` becomes a newline (at most 2047 characters are kept).
 pub(crate) fn convert_script_string(s: &str) -> String {

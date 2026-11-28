@@ -86,16 +86,7 @@ impl SortedPathList {
     }
 }
 
-/// MSVC `_ftol`: truncation; out-of-range values give the "integer indefinite" `i32::MIN`.
-/// MSVC `_ftol`: `fistp QWORD` with truncation, the low 32 bits returned. Outside the 64-bit range (and NaN, the
-/// infinities) the "integer indefinite" 0x8000000000000000, whose low half is 0 (probes `vm.cast.float.int.*`).
-pub(crate) fn ftol(x: f64) -> i32 {
-    if x.is_nan() || x >= 9_223_372_036_854_775_808.0 || x < -9_223_372_036_854_775_808.0 {
-        0
-    } else {
-        x.trunc() as i64 as i32
-    }
-}
+pub(crate) use ue_math::ftol;
 
 fn dist_sq(a: Vec3, b: Vec3) -> f64 {
     let (x, y, z) = ((a[0] - b[0]) as f64, (a[1] - b[1]) as f64, (a[2] - b[2]) as f64);

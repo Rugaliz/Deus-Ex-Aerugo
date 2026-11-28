@@ -191,7 +191,7 @@ impl Vm {
             let mut ahead = [0.0f32; 3];
             let mut back = [0.0f32; 3];
             for k in 0..3 {
-                pos[k] = n[k] + prev_rand[k] + pos[k];
+                pos[k] += n[k] + prev_rand[k];
                 ahead[k] = (pos[k] - prev_loc[k]) + pos[k];
                 back[k] = prev_loc[k] - ahead[k];
             }

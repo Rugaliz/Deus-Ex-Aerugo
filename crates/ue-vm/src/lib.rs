@@ -3,6 +3,10 @@
 //! Layers: `ir` compiles serialized tokens into typed expression trees; `exec` interprets them over object
 //! and frame memory images laid out by `ue-registry`; `natives` implements the engine's built-in functions.
 
+// The native handlers share one signature (`args: &mut Vec<Value>`: some resize the argument list), so the ones
+// that only read it keep that type too.
+#![allow(clippy::ptr_arg)]
+
 pub mod ai;
 pub mod event_manager;
 mod parabolic;
@@ -33,6 +37,7 @@ pub use native_ext::{flag_hash, Flag, FlagStore};
 pub mod text_parser;
 mod config;
 pub mod ui;
+mod ui_args;
 mod ui_natives;
 mod ui_clip;
 mod ui_scale;
@@ -237,6 +242,17 @@ pub struct Object {
     pub actor: bool,
 }
 
+/// A cached box per object reference: minimum and maximum, `None` when the object has none.
+type BoxCache = HashMap<u32, Option<([f32; 3], [f32; 3])>>;
+/// One item of a laser iterator's walk: index, location, rotation.
+type LaserItem = (usize, [f32; 3], [i32; 3]);
+/// A property lookup key: the object's class, the name's address and length.
+type NameKey = (ClassId, usize, usize);
+/// A recent static property lookup: name address, name length, class, and the declaring class and index found.
+type RecentProp = (usize, usize, Option<ClassId>, Option<(ClassId, usize)>);
+/// A `prop_fast` entry: class, name address, name length, and the property's slot and offset found.
+type FastProp = (u32, usize, usize, Option<(usize, u32)>);
+
 pub struct Vm {
     pub reg: Registry,
     pub objects: Vec<Object>,
@@ -264,11 +280,11 @@ pub struct Vm {
     pub event_trace: Option<Vec<(u32, String)>>,
     pub(crate) defaults: HashMap<ClassId, Mem>,
     /// Bounding boxes of brush models by object reference (minimum, maximum in the brush's own space).
-    pub(crate) brush_bounds: HashMap<u32, Option<([f32; 3], [f32; 3])>>,
+    pub(crate) brush_bounds: BoxCache,
     /// `Friction` of textures by object path (see `surface_friction`).
     pub(crate) texture_friction: HashMap<String, f32>,
     /// Model `BoundingBox` of brushes by brush reference (the collision hash files brush actors by it).
-    pub(crate) brush_boxes: HashMap<u32, Option<([f32; 3], [f32; 3])>>,
+    pub(crate) brush_boxes: BoxCache,
     pub(crate) code: ue_registry::FxHashMap<(usize, usize), Rc<ir::Code>>,
     pub(crate) vector: Option<StructId>,
     pub(crate) rotator: Option<StructId>,
@@ -284,7 +300,7 @@ pub struct Vm {
     pub decals: ue_registry::FxHashMap<u32, decal::DecalPlace>,
     /// `decal_pieces` per decal, with the model generation and `DrawScale` bits they were clipped for (dropped with
     /// the decal's entry whenever `decals` changes).
-    pub decal_pieces_cache: ue_registry::FxHashMap<u32, (u64, u32, Vec<Vec<(ue_assets::model::Vec3, [f32; 2])>>)>,
+    pub decal_pieces_cache: ue_registry::FxHashMap<u32, (u64, u32, crate::decal::DecalPieces)>,
     /// Per BSP surface: its decals in drawing order (`FBspSurf::Decals`).
     pub surf_decals: std::collections::HashMap<usize, Vec<u32>>,
     /// The level's BSP model (decals need its nodes, polygons and surfaces).
@@ -324,7 +340,7 @@ pub struct Vm {
     /// Labels of `ConEventRandomLabel` objects (their native payload).
     pub(crate) con_labels: std::collections::HashMap<u32, Vec<String>>,
     /// Per laser iterator: where its last walk put the proxy, item by item (index, location, rotation).
-    pub(crate) laser_items: std::collections::HashMap<u32, Vec<(usize, [f32; 3], [i32; 3])>>,
+    pub(crate) laser_items: std::collections::HashMap<u32, Vec<LaserItem>>,
     /// The entry level's `LevelInfo` (kept as an object after the entry level is unloaded; `GetEntryLevel`).
     pub entry_level_info: u32,
     /// The map of the URL the level was browsed with, as written (`DX.dx`, `01_NYC_UNATCOIsland`): `XLevel->URL.Map`.
@@ -373,13 +389,13 @@ pub struct Vm {
     pub reach_specs: Vec<navigation::ReachSpecRt>,
     pub(crate) alliance_layout: Option<ai_move::AllianceLayout>,
     /// Property offsets by class and name; keyed by the name's address (a `&'static str` literal), not its bytes.
-    pub(crate) prop_cache: ue_registry::FxHashMap<(ClassId, usize, usize), Option<(usize, u32)>>,
+    pub(crate) prop_cache: ue_registry::FxHashMap<NameKey, Option<(usize, u32)>>,
     /// `get_prop_static`'s lookups: (object's class, name address, name length) -> (declaring class, property index).
-    static_props: std::cell::RefCell<ue_registry::FxHashMap<(ClassId, usize, usize), Option<(ClassId, usize)>>>,
+    static_props: std::cell::RefCell<ue_registry::FxHashMap<NameKey, Option<(ClassId, usize)>>>,
     /// The last hits of `static_props` in a small direct-mapped table: (name address, name length, class, result).
-    static_props_recent: std::cell::RefCell<Vec<(usize, usize, Option<ClassId>, Option<(ClassId, usize)>)>>,
+    static_props_recent: std::cell::RefCell<Vec<RecentProp>>,
     /// A direct-mapped front of `prop_cache` (class, name address, name length, result): most lookups end here.
-    pub(crate) prop_fast: Box<[(u32, usize, usize, Option<(usize, u32)>)]>,
+    pub(crate) prop_fast: Box<[FastProp]>,
     /// A repair's note from before the repaired function to after it (`Vm::port_repair`, `port_repair_after`): the
     /// player and their skill point total before a skill award trigger ran.
     pub(crate) repair_points: Option<(u32, i32)>,
@@ -1046,4 +1062,3 @@ impl Vm {
 
 }
 
-pub(crate) fn _unused(_: &PropDef, _: FuncLoc) {}

@@ -24,13 +24,6 @@ impl Vm {
         self.login_player_at(class_name, "", None)
     }
 
-    /// Gives a pawn its viewport (a `Player` object that points at it; the window/input layer lives in the host) and the
-    /// console (`[Engine.Engine] Console=`): menus and typed commands go through it.
-    pub fn attach_viewport(&mut self, pawn: u32) -> Result<(), VmError> {
-        self.link_viewport(pawn)?;
-        self.set_play_actor_flags(pawn)
-    }
-
     /// What `ULevel::SpawnPlayActor` (10396bd0) sets after `SetPlayer`: `Role` authority, `RemoteRole` (a local
     /// viewport: simulated proxy), `ShowFlags` 0x480c, `RendMap` 5 (dynamic light), `bAdmin` (no net driver).
     fn set_play_actor_flags(&mut self, pawn: u32) -> Result<(), VmError> {

@@ -258,11 +258,6 @@ impl Vm {
         }
     }
 
-    /// Whether `a` is linked in the hash.
-    pub fn in_collision_hash(&self, a: u32) -> bool {
-        self.hash.as_ref().is_some_and(|h| h.filed.contains_key(&a))
-    }
-
     /// Actors linked to the cells of the box `min`..`max`, in the hash's walk order (each once).
     pub(crate) fn hash_walk(&mut self, min: Vec3, max: Vec3) -> Vec<u32> {
         let (Some(h), Some(t)) = (self.hash.as_ref(), self.hash_tables.as_ref()) else { return Vec::new() };

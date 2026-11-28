@@ -49,6 +49,18 @@ pub fn size_sq(a: Vec3) -> f32 {
     dot(a, a)
 }
 
+/// MSVC's `_ftol` (`fistp QWORD` with truncation, the low 32 bits returned), which the engine uses for every
+/// float-to-int conversion. Outside the 64-bit range (and NaN, the infinities) the FPU stores the "integer
+/// indefinite" 0x8000000000000000, whose low half is 0 (probes `vm.cast.float.int.*`).
+#[inline]
+pub fn ftol(x: f64) -> i32 {
+    if x.is_nan() || x >= 9_223_372_036_854_775_808.0 || x < -9_223_372_036_854_775_808.0 {
+        0
+    } else {
+        x.trunc() as i64 as i32
+    }
+}
+
 /// `FGlobalMath::TrigFLOAT`: the sines of `i * 2pi / 16384`, computed in double and stored as float.
 fn trig_table() -> &'static [f32; 16384] {
     static T: std::sync::OnceLock<Box<[f32; 16384]>> = std::sync::OnceLock::new();
@@ -90,6 +102,19 @@ mod tests {
             let want = ((((a >> 2) & 16383) as f64) * std::f64::consts::TAU / 16384.0).sin() as f32;
             assert!((sin_tab(a) - want).abs() <= f32::EPSILON, "{a}");
         }
+    }
+
+    #[test]
+    fn ftol_truncates_and_keeps_the_low_half() {
+        assert_eq!(ftol(3.9), 3);
+        assert_eq!(ftol(-3.9), -3);
+        assert_eq!(ftol(4_294_967_301.0), 5);
+        assert_eq!(ftol(-2_147_483_649.0), 2_147_483_647);
+        for x in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 9.3e18, -9.3e18] {
+            assert_eq!(ftol(x), 0, "{x}");
+        }
+        // -2^63 itself is representable: its low half is 0 too
+        assert_eq!(ftol(-9_223_372_036_854_775_808.0), 0);
     }
 
     #[test]

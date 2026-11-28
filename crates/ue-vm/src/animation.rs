@@ -117,7 +117,7 @@ impl Vm {
                 } else if old_rate < 0.0 {
                     let v = self.vec_at(a, o.velocity);
                     let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-                    (speed * old_rate * -1.0).max(anim_rate * 0.5)
+                    (-(speed * old_rate)).max(anim_rate * 0.5)
                 } else {
                     1.0 / (n * 0.025)
                 };
@@ -246,7 +246,7 @@ impl Vm {
                     let o = self.offsets();
                     let v = self.vec_at(a, o.velocity);
                     let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-                    (speed * old * -1.0).max(anim_rate * 0.5)
+                    (-(speed * old)).max(anim_rate * 0.5)
                 } else {
                     1.0 / (n * 0.025)
                 };

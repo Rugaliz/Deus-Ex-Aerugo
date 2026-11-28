@@ -6,21 +6,10 @@
 
 use crate::ui_gc::{GcState, ViewCmd};
 use crate::{Value, Vm, VmError};
+use crate::ui_args::{bl, ob};
 
 type Res<T> = Result<T, VmError>;
 
-fn bl(a: &[Value], i: usize, d: bool) -> bool {
-    match a.get(i) {
-        Some(Value::Void) | None => d,
-        Some(v) => v.as_bool().unwrap_or(d),
-    }
-}
-fn ob(a: &[Value], i: usize) -> u32 {
-    match a.get(i) {
-        Some(Value::Obj(r)) => *r,
-        _ => 0,
-    }
-}
 fn vec3(a: &[Value], i: usize) -> [f32; 3] {
     match a.get(i) {
         Some(Value::Vector(v)) => *v,
@@ -395,7 +384,7 @@ impl Vm {
             return;
         }
         let (a, c) = self.actor_ref_at(pp, i as usize);
-        if c - 1 >= 1 {
+        if c.wrapping_sub(1) >= 1 {
             self.set_actor_ref_at(pp, i as usize, a, c - 1);
             return;
         }
