@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use ue_assets::model::Model;
 use ue_package::ObjectRef;
 use ue_registry::Registry;
+use ue_math::{cross, dot};
 
 pub use ue_assets::light::hsv_to_rgb;
 
@@ -110,8 +111,8 @@ pub fn collect(reg: &mut Registry, pi: usize, model: &Model) -> MapLighting {
             .clone();
         lights.push(l.map(|mut l| {
             // the X axis of `GMath.UnitCoords /= Rotation` (engine sine table)
-            let (sp, cp) = (manager::sin_tab(l.rotation[0]), manager::sin_tab(l.rotation[0].wrapping_add(16384)));
-            let (sy, cy) = (manager::sin_tab(l.rotation[1]), manager::sin_tab(l.rotation[1].wrapping_add(16384)));
+            let (sp, cp) = (ue_math::sin_tab(l.rotation[0]), ue_math::cos_tab(l.rotation[0]));
+            let (sy, cy) = (ue_math::sin_tab(l.rotation[1]), ue_math::cos_tab(l.rotation[1]));
             l.dir = [cp * cy, cp * sy, sp];
             l
         }));
@@ -228,13 +229,6 @@ pub struct Lightmaps {
     pub rgba: Vec<u8>,
     /// Per surface of the model (`None` when it has no lightmap).
     pub surfaces: Vec<Option<SurfaceMap>>,
-}
-
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 

@@ -60,7 +60,7 @@ fn int_float_conversions_and_math() {
     assert_eq!(bp(&mut vm, -0.5), s("(-50%)"));
     assert_eq!(bp(&mut vm, 0.0), s("(+0%)"));
     // float to string then truncate after the decimal point
-    assert_eq!(vm.call_static("Console", "FormatFloat", vec![Value::Float(3.14159)]).unwrap(), s("3.14"));
+    assert_eq!(vm.call_static("Console", "FormatFloat", vec![Value::Float(1.23456)]).unwrap(), s("1.23"));
 }
 
 #[test]

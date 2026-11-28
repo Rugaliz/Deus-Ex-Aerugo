@@ -1,6 +1,7 @@
 //! Built-in functions of the `Object` class (operators, math, strings) and primitive casts.
 
 use crate::{ref_instance, Value, Vm, VmError};
+use ue_math::{cos_tab, sin_tab};
 
 type Res<T> = Result<T, VmError>;
 
@@ -1515,28 +1516,6 @@ pub fn call(vm: &mut Vm, this: u32, name: &str, a: &mut Vec<Value>) -> Res<Value
             }
         },
     })
-}
-
-/// `FGlobalMath::TrigFLOAT`: 16384 sines of the angles i * 2pi / 16384 (computed in double, stored as float).
-fn trig_table() -> &'static [f32; 16384] {
-    static T: std::sync::OnceLock<Box<[f32; 16384]>> = std::sync::OnceLock::new();
-    T.get_or_init(|| {
-        let mut t = Box::new([0.0f32; 16384]);
-        for (i, x) in t.iter_mut().enumerate() {
-            *x = (i as f64 * 0.000_383_495_196_971_410_3).sin() as f32;
-        }
-        t
-    })
-}
-
-/// `GMath.SinTab(angle)`: the table sine of a rotator angle (65536 units per turn), in steps of 4 units.
-pub(crate) fn sin_tab(a: i32) -> f32 {
-    trig_table()[((a >> 2) & 16383) as usize]
-}
-
-/// `GMath.CosTab(angle)`.
-pub(crate) fn cos_tab(a: i32) -> f32 {
-    trig_table()[((a.wrapping_add(16384) >> 2) & 16383) as usize]
 }
 
 /// Rotates `v` by `r` (`v >> r`), or by the inverse rotation (`v << r`). Rotator units: 65536 per turn.

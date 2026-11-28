@@ -218,7 +218,7 @@ const MAX_TEXTURES: u32 = 8192;
 /// As the engine turns things: `GMath.UnitCoords *= Rotation` (Core's yaw, pitch, roll frames with the sine table).
 pub fn rotation_axes(r: [i32; 3]) -> [[f32; 3]; 3] {
     let mut c = ue_bsp::Coords::UNIT;
-    c.mul_rotator(r, ue_assets::light::sin_tab);
+    c.mul_rotator(r, ue_math::sin_tab);
     std::array::from_fn(|i| [c.x[i], c.y[i], c.z[i]])
 }
 
@@ -228,7 +228,7 @@ pub fn rotation_axes(r: [i32; 3]) -> [[f32; 3]; 3] {
 /// third-person item (`frame`) starts from its weapon triangle's frame instead, its own location cancelled and its
 /// rotation zeroed (`DrawActorSprite`), so only its `PrePivot`, `RotOrigin` and scale act inside the frame.
 pub fn mesh_coords(d: &ActorDraw, mesh: &ue_assets::mesh::Mesh) -> ue_bsp::Coords {
-    let sin = ue_assets::light::sin_tab;
+    let sin = ue_math::sin_tab;
     let mut c = match d.frame {
         Some([o, x, y, z]) => {
             // `transform_point(q) = o + q.x x + q.y y + q.z z`: rows of the axes' matrix, origin `-(o . x, o . y, o . z)`

@@ -18,7 +18,7 @@
 use ue_assets::model::{BspNode, BspSurf, Model, Vert};
 use ue_bsp::{safe_normal, Coords};
 
-type Vec3 = [f32; 3];
+use ue_math::Vec3;
 
 /// `FPoly::VERTEX_THRESHOLD`: the filter halves polygons with this many vertices or more.
 const VERTEX_THRESHOLD: usize = 14;

@@ -3,12 +3,9 @@
 //! `URender::CreateChildFrame` (Render.dll 10b15a40) makes them.
 
 use crate::span::SpanBuffer;
+use ue_math::dot;
 
-pub type Vec3 = [f32; 3];
-
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
+pub use ue_math::Vec3;
 
 #[derive(Debug, Clone)]
 pub struct Frame {

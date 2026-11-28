@@ -4,44 +4,10 @@
 
 use crate::collision::*;
 use crate::{Vm, VmError};
+use crate::physics::two_wall_adjust;
+use ue_math::{add, dot, scale, sub};
 
 type Res<T> = Result<T, VmError>;
-
-fn add(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn mul(a: Vec3, s: f32) -> Vec3 {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-/// The two-wall slide of `AActor::TwoWallAdjust`.
-fn two_wall_adjust(dir: Vec3, delta: &mut Vec3, hit_normal: Vec3, old_hit_normal: Vec3, hit_time: f32) {
-    if dot(hit_normal, old_hit_normal) > 0.0 {
-        let d = dot(*delta, hit_normal);
-        *delta = mul(sub(*delta, mul(hit_normal, d)), 1.0 - hit_time);
-        if dot(dir, *delta) <= 0.0 {
-            *delta = [0.0; 3];
-        }
-    } else {
-        let c = [
-            hit_normal[1] * old_hit_normal[2] - hit_normal[2] * old_hit_normal[1],
-            hit_normal[2] * old_hit_normal[0] - hit_normal[0] * old_hit_normal[2],
-            hit_normal[0] * old_hit_normal[1] - hit_normal[1] * old_hit_normal[0],
-        ];
-        let along = safe_normal(c);
-        let s = (1.0 - hit_time) * dot(along, *delta);
-        *delta = mul(along, s);
-        if dot(dir, *delta) < 0.0 {
-            *delta = mul(*delta, -1.0);
-        }
-    }
-}
 
 impl Vm {
     /// `FUN_1036ca90`: moves a point or cylinder `pos` by `delta`, stopping two units before the first blocking hit
@@ -53,8 +19,8 @@ impl Vm {
         }
         *hit = CheckResult::none();
         let dist = dot(delta, delta).sqrt();
-        let dir = mul(delta, 1.0 / dist);
-        let trace_delta = add(delta, mul(dir, 2.0));
+        let dir = scale(delta, 1.0 / dist);
+        let trace_delta = add(delta, scale(dir, 2.0));
         let level = self.level;
         let list = self.multi_line_check(*pos, add(*pos, trace_delta), extent, true, check_actors, 0);
         for h in list {
@@ -67,7 +33,7 @@ impl Vm {
         if hit.time < 1.0 {
             let reach = (dist + 2.0) * hit.time;
             if reach > 2.0 {
-                applied = sub(mul(trace_delta, hit.time), mul(dir, 2.0));
+                applied = sub(scale(trace_delta, hit.time), scale(dir, 2.0));
                 hit.time = (reach - 2.0) / dist;
             } else {
                 applied = [0.0; 3];
@@ -103,8 +69,8 @@ impl Vm {
             let mut hit_something = false;
             let gravity = self.vp(region.zone, "ZoneGravity");
             let zone_vel = self.vp(region.zone, "ZoneVelocity");
-            vel = add(vel, mul(gravity, dt));
-            let step = mul(add(vel, zone_vel), dt);
+            vel = add(vel, scale(gravity, dt));
+            let step = scale(add(vel, zone_vel), dt);
             self.trace_step(a, &mut pos, step, extent, check_actors, &mut hit);
             if !self.bp(region.zone, "bWaterZone") {
                 if hit.time < 1.0 {
@@ -115,14 +81,14 @@ impl Vm {
                         // bounce: reflect the velocity and spend the rest of the step sliding along the surface
                         let n1 = hit.normal;
                         let t1 = hit.time;
-                        vel = mul(add(vel, mul(n1, dot(vel, n1) * -2.0)), elasticity);
+                        vel = scale(add(vel, scale(n1, dot(vel, n1) * -2.0)), elasticity);
                         let d = dot(step, n1);
-                        let mut slide = mul(sub(step, mul(n1, d)), 1.0 - t1);
+                        let mut slide = scale(sub(step, scale(n1, d)), 1.0 - t1);
                         if dot(slide, step) >= 0.0 {
                             self.trace_step(a, &mut pos, slide, extent, check_actors, &mut hit);
                             if hit.time < 1.0 {
                                 let n2 = hit.normal;
-                                vel = mul(add(vel, mul(n2, dot(vel, n2) * -2.0)), elasticity);
+                                vel = scale(add(vel, scale(n2, dot(vel, n2) * -2.0)), elasticity);
                                 if hit.normal[2] > 0.7 && landed(vel) {
                                     done = true;
                                 }
@@ -144,7 +110,7 @@ impl Vm {
             if !bounce || !hit_something {
                 let term = self.fp(region.zone, "ZoneTerminalVelocity");
                 if dot(vel, vel) > term * term {
-                    vel = mul(safe_normal(vel), term);
+                    vel = scale(safe_normal(vel), term);
                 }
             }
             iterations += 1;

@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ue-math = { path = "../ue-math" }
 ue-package = { path = "../ue-package" }
 ue-assets = { path = "../ue-assets" }
 ue-bsp = { path = "../ue-bsp" }

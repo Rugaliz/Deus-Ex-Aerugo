@@ -232,7 +232,7 @@ fn the_uc_self_destruct_runs_once() {
     };
     let at_rest = hazards(&s);
     let p = s.player;
-    let mut enter = |s: &mut Session| {
+    let enter = |s: &mut Session| {
         s.vm.call_by_name(keypad, "RunEvents", vec![Value::Obj(p), Value::Bool(true)]).unwrap();
         for _ in 0..30 * 15 {
             s.step_bound(DT);
@@ -336,7 +336,7 @@ fn unconscious_bodies_can_be_killed_and_drown() {
     let cc = s.vm.reg.class_by_name("TerroristCarcass").unwrap();
     let p = s.player;
     let text = |s: &Session, a: u32, n: &str| match s.vm.get_prop(a, n, 0) { Ok(Value::Str(t)) => t, _ => String::new() };
-    let mut knock_out = |s: &mut Session| -> u32 {
+    let knock_out = |s: &mut Session| -> u32 {
         let t = s.vm.live_actors().into_iter().find(|&a| s.vm.class_of(a) == Some(tc)).unwrap();
         let at = s.vm.location(t);
         let ko = s.vm.reg.names.intern("KnockedOut");

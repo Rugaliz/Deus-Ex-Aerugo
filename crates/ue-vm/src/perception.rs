@@ -6,15 +6,9 @@ use crate::collision::*;
 use crate::VmError;
 use crate::Vm;
 use crate::Value;
+use ue_math::{dot, sub};
 
 type Res<T> = Result<T, VmError>;
-
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
 
 /// Brightness byte and saturation byte as one 0..1 intensity.
 fn light_value(brightness: u8, saturation: u8) -> f32 {

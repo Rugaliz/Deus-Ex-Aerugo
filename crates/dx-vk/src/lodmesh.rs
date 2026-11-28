@@ -10,6 +10,7 @@
 //! the shipped meshes). Outcodes (all-outside rejects) are left to the GPU's clipping: they only skip work.
 
 use ue_assets::mesh::{LodMesh, Mesh};
+use ue_math::sub;
 
 pub const PF_INVISIBLE: u32 = 0x1;
 pub const PF_MASKED: u32 = 0x2;
@@ -99,10 +100,6 @@ pub struct Tri {
     pub slot: u16,
     pub flags: u32,
     pub corners: [Corner; 3],
-}
-
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
 fn f(bits: u32) -> f32 {

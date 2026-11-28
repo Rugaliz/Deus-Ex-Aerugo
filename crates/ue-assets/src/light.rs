@@ -1,5 +1,7 @@
 //! Colour helpers of the engine's lighting shared by the lightmap builder and the actor lighting.
 
+use ue_math::sin_tab;
+
 /// The engine's hue/saturation/value to RGB (`FGetHSV`). Note that saturation 255 means WHITE and 0 a pure hue.
 pub fn hsv_to_rgb(hue: u8, sat: u8, value: u8) -> [f32; 3] {
     let b = value as f64 * (1.4 / 255.0);
@@ -14,13 +16,6 @@ pub fn hsv_to_rgb(hue: u8, sat: u8, value: u8) -> [f32; 3] {
     };
     let s = sat as f64 / 255.0;
     [r, g, bl].map(|c| (((1.0 - c) * s + c) * tone) as f32)
-}
-
-/// `GMath.SinTab`: the engine's 16384-entry sine table (65536 rotator units per turn, 4 units per step).
-pub fn sin_tab(a: i32) -> f32 {
-    use std::sync::OnceLock;
-    static T: OnceLock<Vec<f32>> = OnceLock::new();
-    T.get_or_init(|| (0..16384).map(|i| (i as f64 * 0.000_383_495_196_971_410_3).sin() as f32).collect())[((a >> 2) & 16383) as usize]
 }
 
 /// The renderer's per-frame random tables (`FGlobalRandoms`, Render.dll 10b13080): `a` is refilled with 256

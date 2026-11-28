@@ -208,7 +208,7 @@ impl Vm {
                 let yaw = angle(x[1] as f64, x[0] as f64);
                 let pitch = angle(x[2] as f64, ((x[0] * x[0] + x[1] * x[1]) as f64).sqrt());
                 let mut s = ue_bsp::Coords::UNIT;
-                s.div_rotator([pitch, yaw, 0], crate::natives::sin_tab);
+                s.div_rotator([pitch, yaw, 0], ue_math::sin_tab);
                 let d = |p: [f32; 3], q: [f32; 3]| p[0] as f64 * q[0] as f64 + p[1] as f64 * q[1] as f64 + p[2] as f64 * q[2] as f64;
                 let roll = angle(d(s.y, z), d(s.y, y));
                 Rotator([pitch, yaw, roll])

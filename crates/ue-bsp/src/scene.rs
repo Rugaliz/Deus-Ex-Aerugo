@@ -19,7 +19,7 @@ pub const VIEW_COORDS: Coords = Coords { origin: [0.0; 3], x: [0.0, 1.0, 0.0], y
 /// The axes are the view's right (`x`), down (`y`) and forward (`z`) directions in the world.
 pub fn view_coords(location: Vec3, rotation: [i32; 3]) -> Coords {
     let mut c = VIEW_COORDS;
-    c.div_rotator(rotation, ue_assets::light::sin_tab);
+    c.div_rotator(rotation, ue_math::sin_tab);
     c.origin = [c.origin[0] + location[0], c.origin[1] + location[1], c.origin[2] + location[2]];
     c
 }
@@ -170,7 +170,7 @@ mod tests {
     /// (`cos p cos y, cos p sin y, sin p` from the table).
     #[test]
     fn axes_are_orthonormal_and_forward_is_the_rotator_direction() {
-        let sin = ue_assets::light::sin_tab;
+        let sin = ue_math::sin_tab;
         let cos = |a: i32| sin(a.wrapping_add(16384));
         for &(p, y, r) in &[(1000, 2000, 300), (-5000, 40000, -12000), (15000, 65000, 777), (60000, 123, 32768)] {
             let c = view_coords([0.0; 3], [p, y, r]);

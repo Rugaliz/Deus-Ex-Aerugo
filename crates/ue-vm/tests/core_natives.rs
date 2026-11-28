@@ -80,7 +80,7 @@ fn get_axes_and_its_transpose() {
     };
     let g = axes("GetAxes");
     let u = axes("GetUnAxes");
-    let sin = ue_assets::light::sin_tab;
+    let sin = ue_math::sin_tab;
     let cos = |a: i32| sin(a + 16384);
     let fwd = [cos(3000) * cos(20000), cos(3000) * sin(20000), sin(3000)];
     for k in 0..3 {

@@ -4,6 +4,7 @@
 
 use crate::collision::*;
 use crate::{Value, Vm, VmError};
+use ue_math::{add, dot, scale, size_sq, sub};
 
 type Res<T> = Result<T, VmError>;
 
@@ -20,21 +21,6 @@ pub const PHYS_MOVING_BRUSH: u8 = 9;
 pub const PHYS_SPIDER: u8 = 10;
 pub const PHYS_TRAILER: u8 = 11;
 
-fn add(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn mul(a: Vec3, s: f32) -> Vec3 {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn size_sq(a: Vec3) -> f32 {
-    dot(a, a)
-}
 fn is_zero(a: Vec3) -> bool {
     a == [0.0; 3]
 }
@@ -43,7 +29,7 @@ fn is_zero(a: Vec3) -> bool {
 pub(crate) fn two_wall_adjust(dir: Vec3, delta: &mut Vec3, hit_normal: Vec3, old_hit_normal: Vec3, hit_time: f32) {
     if dot(hit_normal, old_hit_normal) > 0.0 {
         let d = dot(*delta, hit_normal);
-        *delta = mul(sub(*delta, mul(hit_normal, d)), 1.0 - hit_time);
+        *delta = scale(sub(*delta, scale(hit_normal, d)), 1.0 - hit_time);
         if dot(dir, *delta) <= 0.0 {
             *delta = [0.0; 3];
         }
@@ -55,9 +41,9 @@ pub(crate) fn two_wall_adjust(dir: Vec3, delta: &mut Vec3, hit_normal: Vec3, old
         ];
         let along = safe_normal(c);
         let s = (1.0 - hit_time) * dot(along, *delta);
-        *delta = mul(along, s);
+        *delta = scale(along, s);
         if dot(dir, *delta) < 0.0 {
-            *delta = mul(*delta, -1.0);
+            *delta = scale(*delta, -1.0);
         }
     }
 }
@@ -245,7 +231,7 @@ impl Vm {
             f(vm)?;
             if let Some(off) = ro.old_location {
                 let (l, old) = (vm.vec_at(a, o.location), vm.vec_at(a, off));
-                vm.set_vec_at(a, o.velocity, mul(sub(l, old), 1.0 / dt));
+                vm.set_vec_at(a, o.velocity, scale(sub(l, old), 1.0 / dt));
             }
             Ok(())
         };
@@ -335,7 +321,7 @@ impl Vm {
             let (old_pos, base_pos, key_pos) = (vec(self, "OldPos", 0), vec(self, "BasePos", 0), vec(self, "KeyPos", key));
             let (old_rot, base_rot, key_rot) = (rotv(self, "OldRot", 0), rotv(self, "BaseRot", 0), rotv(self, "KeyRot", key));
             let target_pos = add(base_pos, key_pos);
-            let new_pos = add(old_pos, mul(sub(target_pos, old_pos), shaped));
+            let new_pos = add(old_pos, scale(sub(target_pos, old_pos), shaped));
             let new_rot: [i32; 3] = std::array::from_fn(|k| {
                 let target = base_rot[k].wrapping_add(key_rot[k]);
                 old_rot[k] + ((target.wrapping_sub(old_rot[k])) as f32 * shaped) as i32
@@ -650,10 +636,10 @@ impl Vm {
             if self.zone_b(a, "bWaterZone") {
                 let f = 1.0 - self.zone_f(a, "ZoneFluidFriction") * remaining * 0.2;
                 let v = self.vec_at(a, o.velocity);
-                self.set_vec_at(a, o.velocity, mul(v, f));
+                self.set_vec_at(a, o.velocity, scale(v, f));
             }
             let acc = self.vec_at(a, o.acceleration);
-            let v = add(self.vec_at(a, o.velocity), mul(acc, remaining));
+            let v = add(self.vec_at(a, o.velocity), scale(acc, remaining));
             self.set_vec_at(a, o.velocity, v);
             let step = remaining;
             remaining = 0.0;
@@ -661,11 +647,11 @@ impl Vm {
                 let max = self.fp(a, "MaxSpeed");
                 let v = self.vec_at(a, o.velocity);
                 if max * max < size_sq(v) {
-                    self.set_vec_at(a, o.velocity, mul(safe_normal(v), max));
+                    self.set_vec_at(a, o.velocity, scale(safe_normal(v), max));
                 }
             }
             let v = self.vec_at(a, o.velocity);
-            let delta = mul(v, dt);
+            let delta = scale(v, dt);
             let hit = self.do_move(a, delta)?;
             if hit.time < 1.0 && !self.is_deleted(a) && !self.just_teleported(a) {
                 self.send_event(a, "HitWall", vec![Value::Vector(hit.normal), Value::Obj(hit.actor)])?;
@@ -682,7 +668,7 @@ impl Vm {
         }
         if !self.bp(a, "bBounce") && !self.just_teleported(a) {
             let (l, old) = (self.vec_at(a, o.location), ro.old_location.map(|off| self.vec_at(a, off)).unwrap_or([0.0; 3]));
-            self.set_vec_at(a, o.velocity, mul(sub(l, old), 1.0 / dt));
+            self.set_vec_at(a, o.velocity, scale(sub(l, old), 1.0 / dt));
         }
         Ok(())
     }
@@ -737,7 +723,7 @@ impl Vm {
         } else {
             [0.0; 3]
         };
-        let delta = mul(add(zone_vel, self.vec_at(a, o.velocity)), dt);
+        let delta = scale(add(zone_vel, self.vec_at(a, o.velocity)), dt);
         let hit = self.do_move(a, delta)?;
         if hit.time < 1.0 {
             let grav_z = self.zone_vec(a, "ZoneGravity")[2];
@@ -749,7 +735,7 @@ impl Vm {
                 self.process_hit_wall(a, hit.normal, hit.actor)?;
                 let old_normal = hit.normal;
                 let d = dot(delta, hit.normal);
-                let mut slide = mul(sub(delta, mul(hit.normal, d)), 1.0 - hit.time);
+                let mut slide = scale(sub(delta, scale(hit.normal, d)), 1.0 - hit.time);
                 if dot(slide, delta) >= 0.0 {
                     let h2 = self.do_move(a, slide)?;
                     if h2.time < 1.0 {
@@ -759,7 +745,7 @@ impl Vm {
                     }
                 }
             } else {
-                let remaining = mul(delta, 1.0 - hit.time);
+                let remaining = scale(delta, 1.0 - hit.time);
                 let z_before = self.vec_at(a, o.location)[2];
                 let mut h = hit;
                 self.step_up(a, down, dir_move, remaining, &mut h)?;
@@ -773,7 +759,7 @@ impl Vm {
         }
         if !self.just_teleported(a) {
             let (l, old) = (self.vec_at(a, o.location), self.old_location(a));
-            self.set_vec_at(a, o.velocity, mul(sub(l, old), 1.0 / dt));
+            self.set_vec_at(a, o.velocity, scale(sub(l, old), 1.0 / dt));
         }
         Ok(())
     }
@@ -819,7 +805,7 @@ impl Vm {
             let pitch = self.rot_prop(a, "ViewRotation")[0];
             let pitch = if pitch >= 0 { pitch + 0x1800 } else { pitch - 0x1800 };
             // the X axis of the rotation (`FCoords / FRotator`): its Z is the engine's table sine of the pitch
-            let s = ue_assets::light::sin_tab(pitch);
+            let s = ue_math::sin_tab(pitch);
             let mut v = self.vec_at(a, o.velocity);
             v[2] = self.fp(a, "GroundSpeed") * s * 0.5;
             self.set_vec_at(a, o.velocity, v);
@@ -910,14 +896,14 @@ impl Vm {
             let speed = size_sq(v).sqrt();
             if !slow_walk {
                 if accel_rate * accel_rate < size_sq(acc) {
-                    acc = mul(dir, accel_rate);
+                    acc = scale(dir, accel_rate);
                 }
             } else if accel_rate * accel_rate * 0.09 < size_sq(acc) {
-                acc = mul(mul(dir, accel_rate), 0.3);
+                acc = scale(scale(dir, accel_rate), 0.3);
             }
             self.set_vec_at(a, o.acceleration, acc);
-            let keep = mul(dir, speed);
-            let v = sub(v, mul(mul(sub(v, keep), dt), decel));
+            let keep = scale(dir, speed);
+            let v = sub(v, scale(scale(sub(v, keep), dt), decel));
             self.set_vec_at(a, o.velocity, v);
         } else {
             // braking: damp in 0.03 s slices, keeping only slices that still point the old way
@@ -926,15 +912,15 @@ impl Vm {
             let mut result = [0.0; 3];
             let mut rem = dt;
             while rem > 0.03 {
-                v = sub(v, mul(mul(mul(v, 2.0), 0.03), decel));
+                v = sub(v, scale(scale(scale(v, 2.0), 0.03), decel));
                 if dot(old, v) > 0.0 {
-                    result = add(result, mul(mul(v, 0.03), 1.0 / dt));
+                    result = add(result, scale(scale(v, 0.03), 1.0 / dt));
                 }
                 rem -= 0.03;
             }
-            v = sub(v, mul(mul(mul(v, 2.0), rem), decel));
+            v = sub(v, scale(scale(scale(v, 2.0), rem), decel));
             if dot(old, v) > 0.0 {
-                result = add(result, mul(mul(v, rem), 1.0 / dt));
+                result = add(result, scale(scale(v, rem), 1.0 / dt));
             }
             v = result;
             if dot(old, v) < 0.0 || size_sq(v) < 100.0 {
@@ -944,7 +930,7 @@ impl Vm {
         }
         let acc = self.vec_at(a, o.acceleration);
         let v = self.vec_at(a, o.velocity);
-        let mut v = add(mul(acc, dt), mul(v, 1.0 - fluid_f * dt * friction));
+        let mut v = add(scale(acc, dt), scale(v, 1.0 - fluid_f * dt * friction));
         let mut max_speed = max_speed;
         if !is_player {
             max_speed *= self.fp(a, "DesiredSpeed");
@@ -952,7 +938,7 @@ impl Vm {
         if buoyant {
             let g = self.zone_vec(a, "ZoneGravity");
             let (buoyancy, mass) = (self.fp(a, "Buoyancy"), self.fp(a, "Mass"));
-            v = add(v, mul(mul(g, dt), 1.0 - buoyancy / mass));
+            v = add(v, scale(scale(g, dt), 1.0 - buoyancy / mass));
         }
         let mut mult = max_speed;
         let mut scaled = false;
@@ -960,15 +946,15 @@ impl Vm {
             let (c1, c2) = if net_mode == 0 { (0.09, 0.3) } else { (0.36, 0.6) };
             if max_speed * max_speed * c1 < size_sq(v) {
                 let len = size_sq(v).sqrt();
-                v = mul(v, 1.0 / len);
+                v = scale(v, 1.0 / len);
                 mult = ((1.0 - 2.0 * decel * dt) * len).max(max_speed * c2);
                 scaled = true;
             }
         }
         if scaled {
-            v = mul(v, mult);
+            v = scale(v, mult);
         } else if size_sq(v) > max_speed * max_speed {
-            v = mul(safe_normal(v), mult);
+            v = scale(safe_normal(v), mult);
         }
         self.set_vec_at(a, o.velocity, v);
     }
@@ -1095,7 +1081,7 @@ impl Vm {
                 let n = self.ip(a, "numLandings");
                 self.set_ip(a, "numLandings", n + 1);
             }
-            let v = mul(normal, 120.0);
+            let v = scale(normal, 120.0);
             self.set_vec_at(a, o.velocity, [v[0], v[1], 70.0]);
             return Ok(true);
         }
@@ -1138,13 +1124,13 @@ impl Vm {
                     return Ok(());
                 }
                 let (l, old) = (self.vec_at(a, o.location), self.old_location(a));
-                self.set_vec_at(a, o.velocity, mul(sub(l, old), 1.0 / dt));
+                self.set_vec_at(a, o.velocity, scale(sub(l, old), 1.0 / dt));
                 return Ok(());
             }
             iterations += 1;
             let step = if remaining <= 0.1 { remaining } else { (remaining * 0.5).min(0.1) };
             remaining -= step;
-            let mut delta = mul(world_v, step);
+            let mut delta = scale(world_v, step);
             let step_delta = delta;
             let from = self.vec_at(a, o.location);
             if delta.iter().any(|c| c.abs() >= 0.0001) {
@@ -1155,7 +1141,7 @@ impl Vm {
                     if !self.bp(a, "bBounce") {
                         let old_normal = hit.normal;
                         let d = dot(hit.normal, delta);
-                        delta = mul(sub(delta, mul(hit.normal, d)), 1.0 - hit.time);
+                        delta = scale(sub(delta, scale(hit.normal, d)), 1.0 - hit.time);
                         if dot(delta, step_delta) >= 0.0 {
                             let t = hit.time;
                             self.mv(a, delta, &mut hit)?;
@@ -1181,8 +1167,8 @@ impl Vm {
             if hit.time < 1.0 && hit.normal[2] < 1.0 && hit.normal[2] * zone_gf < 3.3 {
                 // slide down the slope
                 let k = 1.0 / (zone_gf.max(0.5) * 2.0);
-                let g = mul(self.zone_vec(a, "ZoneGravity"), k * dt * dt);
-                let along = sub(g, mul(hit.normal, dot(g, hit.normal)));
+                let g = scale(self.zone_vec(a, "ZoneGravity"), k * dt * dt);
+                let along = sub(g, scale(hit.normal, dot(g, hit.normal)));
                 if dot(along, g) >= 0.0 {
                     // a move too small to count leaves `hit` as the probe left it, as in the engine
                     self.mv(a, along, &mut hit)?;
@@ -1194,7 +1180,7 @@ impl Vm {
             if probe_time == 1.0 || floor_z < 0.7 {
                 // not supported: take the probe back and see how far the slide got
                 let mut back = CheckResult::none();
-                self.mv(a, mul(probe, -probe_time), &mut back)?;
+                self.mv(a, scale(probe, -probe_time), &mut back)?;
                 let intended = size_sq(step_delta).sqrt();
                 let now = self.vec_at(a, o.location);
                 let moved = ((now[0] - from[0]).powi(2) + (now[1] - from[1]).powi(2)).sqrt();
@@ -1207,7 +1193,7 @@ impl Vm {
                 if self.u8_at(a, o.physics) == PHYS_FALLING {
                     if !self.just_teleported(a) && remaining < dt {
                         let (l, old) = (self.vec_at(a, o.location), self.old_location(a));
-                        self.set_vec_at(a, o.velocity, mul(sub(l, old), 1.0 / (dt - remaining)));
+                        self.set_vec_at(a, o.velocity, scale(sub(l, old), 1.0 / (dt - remaining)));
                     }
                     let mut v = self.vec_at(a, o.velocity);
                     v[2] = 0.0;
@@ -1217,7 +1203,7 @@ impl Vm {
                     }
                     return Ok(());
                 }
-                let d = mul(world_v, remaining);
+                let d = scale(world_v, remaining);
                 let mut h3 = CheckResult::none();
                 self.mv(a, d, &mut h3)?;
             } else if hit.actor != self.u32_at(a, o.base) {
@@ -1233,22 +1219,22 @@ impl Vm {
         let grav = self.zone_vec(a, "ZoneGravity");
         if !self.zone_b(a, "bWaterZone") {
             if self.is_instance_of(a, o.class_decoration) && self.bp(a, "bBobbing") {
-                return add(old_vel, mul(mul(add(mul(grav, 0.5), acc), 0.5), dt));
+                return add(old_vel, scale(scale(add(scale(grav, 0.5), acc), 0.5), dt));
             }
             if self.is_player_actor(a) && old_vel[2] < 0.0 {
                 let foot_off = self.region_offsets().foot_region;
                 let foot_zone = self.region_zone(a, foot_off);
                 if self.bp(foot_zone, "bWaterZone") {
                     let drag = 1.0 - dt * self.fp(foot_zone, "ZoneFluidFriction");
-                    return add(mul(mul(add(grav, acc), 0.5), dt), mul(old_vel, drag));
+                    return add(scale(scale(add(grav, acc), 0.5), dt), scale(old_vel, drag));
                 }
             }
-            add(old_vel, mul(mul(add(acc, grav), 0.5), dt))
+            add(old_vel, scale(scale(add(acc, grav), 0.5), dt))
         } else {
             let mass = self.fp(a, "Mass").max(1.0);
             let buoy = 1.0 - self.fp(a, "Buoyancy") / mass;
             let drag = 1.0 - 2.0 * dt * self.zone_f(a, "ZoneFluidFriction");
-            add(mul(mul(add(mul(grav, buoy), acc), 0.5), dt), mul(old_vel, drag))
+            add(scale(scale(add(scale(grav, buoy), acc), 0.5), dt), scale(old_vel, drag))
         }
     }
 
@@ -1306,7 +1292,7 @@ impl Vm {
                 }
             }
             if max_accel * max_accel < size_sq(acc) {
-                self.set_vec_at(a, o.acceleration, mul(safe_normal(acc), max_accel));
+                self.set_vec_at(a, o.acceleration, scale(safe_normal(acc), max_accel));
             }
         }
         let mut remaining = dt;
@@ -1353,7 +1339,7 @@ impl Vm {
                 let v = self.vec_at(a, o.velocity);
                 let flat = [v[0], v[1], 0.0];
                 if max_speed2d * max_speed2d < size_sq(flat) {
-                    let n = mul(safe_normal(flat), max_speed2d);
+                    let n = scale(safe_normal(flat), max_speed2d);
                     self.set_vec_at(a, o.velocity, [n[0], n[1], v[2]]);
                 }
             }
@@ -1362,7 +1348,7 @@ impl Vm {
             } else {
                 [0.0; 3]
             };
-            let delta = mul(add(zone_vel, self.vec_at(a, o.velocity)), tick);
+            let delta = scale(add(zone_vel, self.vec_at(a, o.velocity)), tick);
             moved_delta = delta;
             bounced_flag = false;
             self.mv(a, delta, &mut hit)?;
@@ -1385,7 +1371,7 @@ impl Vm {
                         let mut land_remaining = remaining;
                         if !self.just_teleported(a) && hit.time > 0.1 && hit.time * tick > 0.003 {
                             let (l, old) = (self.vec_at(a, o.location), self.old_location(a));
-                            self.set_vec_at(a, o.velocity, mul(sub(l, old), 1.0 / (hit.time * tick)));
+                            self.set_vec_at(a, o.velocity, scale(sub(l, old), 1.0 / (hit.time * tick)));
                             land_remaining = remaining;
                         }
                         return self.process_landed(a, hit.normal, hit.actor, land_remaining, iterations);
@@ -1393,7 +1379,7 @@ impl Vm {
                     self.process_hit_wall(a, hit.normal, hit.actor)?;
                     let old_normal = hit.normal;
                     let d = dot(moved_delta, hit.normal);
-                    let mut slide = mul(sub(moved_delta, mul(hit.normal, d)), 1.0 - hit.time);
+                    let mut slide = scale(sub(moved_delta, scale(hit.normal, d)), 1.0 - hit.time);
                     let step_time = hit.time;
                     if dot(slide, moved_delta) >= 0.0 {
                         self.mv(a, slide, &mut hit)?;
@@ -1404,7 +1390,7 @@ impl Vm {
                             // gets through on a later tick, whose length differs; with steps of one length the same state
                             // came back every step and a dropped item hung there spinning (a sword on a slope in
                             // 12_Vandenberg_Gas). Slide once more, lifted off the plane by a thousandth of a unit.
-                            self.mv(a, add(slide, mul(old_normal, SLIDE_LIFT)), &mut hit)?;
+                            self.mv(a, add(slide, scale(old_normal, SLIDE_LIFT)), &mut hit)?;
                         }
                         if hit.time < 1.0 {
                             if hit.normal[2] > 0.7 {
@@ -1437,14 +1423,14 @@ impl Vm {
             }
             if (!self.bp(a, "bBounce") || !bounced_flag) && !self.just_teleported(a) {
                 let (l, old) = (self.vec_at(a, o.location), self.old_location(a));
-                let mut v = sub(mul(sub(l, old), 1.0 / tick), zone_vel);
+                let mut v = sub(scale(sub(l, old), 1.0 / tick), zone_vel);
                 // trapezoid rule: the average velocity over the step gives the end velocity
                 if v[2] < old_vel[2] || old_vel[2] >= 0.0 {
-                    v = sub(mul(v, 2.0), old_vel);
+                    v = sub(scale(v, 2.0), old_vel);
                 }
                 let term = self.zone_f(a, "ZoneTerminalVelocity");
                 if term * term < size_sq(v) {
-                    v = mul(safe_normal(v), term);
+                    v = scale(safe_normal(v), term);
                 }
                 self.set_vec_at(a, o.velocity, v);
             }
@@ -1456,8 +1442,8 @@ impl Vm {
     /// a steep low obstacle is stepped up again with the rest of the move, anything else is slid along.
     pub fn step_up(&mut self, a: u32, grav_dir: Vec3, desired_dir: Vec3, delta: Vec3, hit: &mut CheckResult) -> Res<()> {
         let o = self.offsets();
-        let down = mul(grav_dir, self.fp(a, "MaxStepHeight"));
-        self.mv(a, mul(down, -1.0), hit)?;
+        let down = scale(grav_dir, self.fp(a, "MaxStepHeight"));
+        self.mv(a, scale(down, -1.0), hit)?;
         self.mv(a, delta, hit)?;
         if hit.time < 1.0 {
             let pushing = self.is_player_actor(a)
@@ -1470,7 +1456,7 @@ impl Vm {
                 let (mass, other) = (self.fp(a, "Mass"), self.fp(hit.actor, "Mass"));
                 let f = mass / (other + mass);
                 let v = self.vec_at(a, o.velocity);
-                self.set_vec_at(a, o.velocity, mul(v, f));
+                self.set_vec_at(a, o.velocity, scale(v, f));
                 self.process_hit_wall(a, hit.normal, hit.actor)?;
                 if self.u8_at(a, o.physics) == PHYS_FALLING {
                     return Ok(());
@@ -1479,7 +1465,7 @@ impl Vm {
                 self.process_hit_wall(a, hit.normal, hit.actor)?;
                 let old_normal = hit.normal;
                 let d = dot(delta, hit.normal);
-                let mut adjusted = mul(sub(delta, mul(hit.normal, d)), 1.0 - hit.time);
+                let mut adjusted = scale(sub(delta, scale(hit.normal, d)), 1.0 - hit.time);
                 if dot(adjusted, delta) >= 0.0 {
                     self.mv(a, adjusted, hit)?;
                     if hit.time < 1.0 {
@@ -1492,7 +1478,7 @@ impl Vm {
                     }
                 }
             } else {
-                let rest = mul(delta, 1.0 - hit.time);
+                let rest = scale(delta, 1.0 - hit.time);
                 self.step_up(a, grav_dir, desired_dir, rest, hit)?;
                 if self.u8_at(a, o.physics) == PHYS_FALLING {
                     return Ok(());
@@ -1502,7 +1488,7 @@ impl Vm {
         self.mv(a, down, hit)?;
         if hit.time < 1.0 && hit.normal[2] < 0.5 {
             let d = dot(down, hit.normal);
-            let adjusted = mul(sub(down, mul(hit.normal, d)), 1.0 - hit.time);
+            let adjusted = scale(sub(down, scale(hit.normal, d)), 1.0 - hit.time);
             if dot(adjusted, down) >= 0.0 {
                 self.mv(a, adjusted, hit)?;
             }
@@ -1560,7 +1546,7 @@ impl Vm {
             if remaining <= 0.0 || iterations > 7 {
                 if !self.just_teleported(a) {
                     let (l, old) = (self.vec_at(a, o.location), self.old_location(a));
-                    self.set_vec_at(a, o.velocity, mul(sub(l, old), 1.0 / dt));
+                    self.set_vec_at(a, o.velocity, scale(sub(l, old), 1.0 / dt));
                 }
                 let mut v = self.vec_at(a, o.velocity);
                 v[2] = 0.0;
@@ -1574,7 +1560,7 @@ impl Vm {
                 remaining
             };
             remaining -= tick;
-            let delta = mul(desired, tick);
+            let delta = scale(desired, tick);
             let loc0 = self.vec_at(a, o.location);
             let moving = delta.iter().any(|c| c.abs() >= 0.0001);
             if !moving {
@@ -1594,9 +1580,9 @@ impl Vm {
                     self.set_bp(a, "bHitSlopedWall", sloped);
                 } else {
                     let len = size_sq(delta).sqrt();
-                    let d = mul(delta, 1.0 / len);
+                    let d = scale(delta, 1.0 / len);
                     let probe_len = (len + 4.0).max(30.0);
-                    let end = add(loc0, mul(d, probe_len));
+                    let end = add(loc0, scale(d, probe_len));
                     hit = self.single_line_check(a, end, loc0, 6, [r, r, h], 0);
                     let sloped = !(hit.time >= 1.0 || hit.normal[2] < 0.01 || hit.normal[2] >= 0.7);
                     self.set_bp(a, "bHitSlopedWall", sloped);
@@ -1606,7 +1592,7 @@ impl Vm {
                             // surface seen there makes the next step slide along it
                             let base = [loc0[0], loc0[1], loc0[2] - h + step_h + 4.0];
                             let is_sloped = |vm: &mut Vm, d: Vec3| {
-                                let probe = vm.single_line_check(a, add(base, mul(d, 100.0)), base, 6, [0.0; 3], 0);
+                                let probe = vm.single_line_check(a, add(base, scale(d, 100.0)), base, 6, [0.0; 3], 0);
                                 !(probe.time >= 1.0 || probe.normal[2] < 0.01 || probe.normal[2] >= 0.7)
                             };
                             let mut s = is_sloped(self, d);
@@ -1623,13 +1609,13 @@ impl Vm {
                         n[2] = 0.0;
                         let n = safe_normal(n);
                         let along = dot(delta, n);
-                        move_delta = sub(delta, mul(n, along));
+                        move_delta = sub(delta, scale(n, along));
                     }
                     self.mv(a, move_delta, &mut hit)?;
                 }
                 if hit.time < 1.0 {
                     let desired_dir = safe_normal(move_delta);
-                    let rest = mul(move_delta, 1.0 - hit.time);
+                    let rest = scale(move_delta, 1.0 - hit.time);
                     self.step_up(a, grav_dir, desired_dir, rest, &mut hit)?;
                     if self.u8_at(a, o.physics) == PHYS_FALLING {
                         let want = size_sq(delta).sqrt();
@@ -1711,7 +1697,7 @@ impl Vm {
                             let keep_z = self.vec_at(a, o.velocity)[2];
                             if !self.just_teleported(a) && remaining < dt {
                                 let (l, old) = (self.vec_at(a, o.location), self.old_location(a));
-                                self.set_vec_at(a, o.velocity, mul(sub(l, old), 1.0 / (dt - remaining)));
+                                self.set_vec_at(a, o.velocity, scale(sub(l, old), 1.0 / (dt - remaining)));
                             }
                             let mut v = self.vec_at(a, o.velocity);
                             v[2] = keep_z;
@@ -1721,7 +1707,7 @@ impl Vm {
                             }
                             return Ok(());
                         }
-                        let rest = mul(desired, remaining);
+                        let rest = scale(desired, remaining);
                         self.mv(a, rest, &mut hit)?;
                         remaining = 0.0;
                         continue 'outer;
@@ -1740,9 +1726,9 @@ impl Vm {
             if hit.normal[2] < 1.0 && hit.normal[2] * friction < 3.3 {
                 let k = 1.0 / (friction.max(0.5) * 2.0);
                 let g = self.zone_vec(a, "ZoneGravity");
-                let slide = mul(g, k * dt * dt);
+                let slide = scale(g, k * dt * dt);
                 let d = dot(slide, hit.normal);
-                let adjusted = sub(slide, mul(hit.normal, d));
+                let adjusted = sub(slide, scale(hit.normal, d));
                 if dot(adjusted, slide) >= 0.0 {
                     self.mv(a, adjusted, &mut hit)?;
                 }
@@ -1759,7 +1745,7 @@ impl Vm {
     pub(crate) fn find_water_line(&mut self, a: u32, mut start: Vec3, end: &mut Vec3) {
         let mine = self.zone_b(a, "bWaterZone");
         while size_sq(sub(*end, start)) >= 1.0 {
-            let mid = mul(add(start, *end), 0.5);
+            let mid = scale(add(start, *end), 0.5);
             let z = self.point_region(mid).zone;
             if self.bp(z, "bWaterZone") == mine {
                 *end = mid;
@@ -1812,11 +1798,11 @@ impl Vm {
         self.calc_velocity(a, dir, dt, water_speed, friction, true, false, true);
         let vz_before = self.vec_at(a, o.velocity)[2];
         let zone_vel = if self.is_instance_of(a, o.class_player_pawn) || size_sq(self.zone_vec(a, "ZoneVelocity")) > 90000.0 {
-            mul(self.zone_vec(a, "ZoneVelocity"), 25.0 * dt)
+            scale(self.zone_vec(a, "ZoneVelocity"), 25.0 * dt)
         } else {
             [0.0; 3]
         };
-        let delta = mul(add(zone_vel, self.vec_at(a, o.velocity)), dt);
+        let delta = scale(add(zone_vel, self.vec_at(a, o.velocity)), dt);
         let mut hit = CheckResult::none();
         let mut remaining = self.swim(a, delta, &mut hit)? * dt;
         if hit.time < 1.0 {
@@ -1829,7 +1815,7 @@ impl Vm {
                 self.process_hit_wall(a, hit.normal, hit.actor)?;
                 let old_normal = hit.normal;
                 let d = dot(delta, hit.normal);
-                let mut slide = mul(sub(delta, mul(hit.normal, d)), 1.0 - hit.time);
+                let mut slide = scale(sub(delta, scale(hit.normal, d)), 1.0 - hit.time);
                 if dot(slide, delta) >= 0.0 {
                     let back = self.swim(a, slide, &mut hit)?;
                     // (the original scales the leftover time this way)
@@ -1842,7 +1828,7 @@ impl Vm {
                     }
                 }
             } else {
-                let rest = mul(delta, 1.0 - hit.time);
+                let rest = scale(delta, 1.0 - hit.time);
                 let z_before = self.vec_at(a, o.location)[2];
                 self.step_up(a, down, dir_move, rest, &mut hit)?;
                 if let Some(off) = ro.old_location {
@@ -1856,7 +1842,7 @@ impl Vm {
             // a vertical speed changed during the move (by a script) is kept
             let vz_now = self.vec_at(a, o.velocity)[2];
             let (l, old) = (self.vec_at(a, o.location), self.old_location(a));
-            let mut v = mul(sub(l, old), 1.0 / (dt - remaining));
+            let mut v = scale(sub(l, old), 1.0 / (dt - remaining));
             if vz_now != vz_before {
                 v[2] = vz_now;
             }
@@ -1903,10 +1889,10 @@ impl Vm {
         }
         if !self.bp(a, "bBounce") && !self.just_teleported(a) {
             let (l, old) = (self.vec_at(a, o.location), self.old_location(a));
-            let v = mul(sub(l, old), 1.0 / (dt - back_time));
-            let mut v = sub(mul(v, 2.0), old_velocity);
+            let v = scale(sub(l, old), 1.0 / (dt - back_time));
+            let mut v = sub(scale(v, 2.0), old_velocity);
             if size_sq(v) > 16_000_000.0 {
-                v = mul(safe_normal(v), 4000.0);
+                v = scale(safe_normal(v), 4000.0);
             }
             self.set_vec_at(a, o.velocity, v);
         }

@@ -1,0 +1,8 @@
+[package]
+name = "ue-math"
+description = "The Unreal Engine 1 maths the other crates share: f32 vector helpers and the engine's sine table"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]

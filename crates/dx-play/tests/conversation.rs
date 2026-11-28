@@ -782,7 +782,7 @@ fn a_number_key_picks_a_conversation_choice() {
                     s.step_bound(DT);
                 }
                 let two = dx_input::key_code("2").unwrap();
-                let mut press = |s: &mut Session| {
+                let press = |s: &mut Session| {
                     s.ui_key(two, true);
                     s.step_bound(DT);
                     s.ui_key(two, false);

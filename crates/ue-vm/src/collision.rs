@@ -4,8 +4,9 @@
 
 use crate::{ref_instance, Vm};
 use ue_registry::ClassId;
+use ue_math::{dot, sub};
 
-pub type Vec3 = [f32; 3];
+pub use ue_math::Vec3;
 
 /// `TRACE_*` flags of `SingleLineCheck`.
 pub const TRACE_PAWNS: u32 = 0x01;
@@ -79,13 +80,6 @@ pub const F_COLLIDE_WORLD: u32 = 0x2;
 pub const F_BLOCK_ACTORS: u32 = 0x4;
 pub const F_BLOCK_PLAYERS: u32 = 0x8;
 pub const F_PROJ_TARGET: u32 = 0x10;
-
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
 
 pub use ue_bsp::safe_normal;
 
@@ -654,7 +648,7 @@ impl Vm {
         let mut c = ue_bsp::Coords::UNIT;
         c.translate(loc);
         c.mul_scale(ps, ps_rate, ps_axis);
-        c.mul_rotator(rot, crate::natives::sin_tab);
+        c.mul_rotator(rot, ue_math::sin_tab);
         c.mul_scale(ms, ms_rate, ms_axis);
         c.translate([-pre[0], -pre[1], -pre[2]]);
         c
@@ -678,11 +672,11 @@ impl Vm {
         let rot = self.rot_of(a);
         let mut point = ue_bsp::Coords::UNIT;
         point.mul_scale(ps, ps_rate, ps_axis);
-        point.mul_rotator(rot, crate::natives::sin_tab);
+        point.mul_rotator(rot, ue_math::sin_tab);
         point.mul_scale(ms, ms_rate, ms_axis);
         let mut inv = ue_bsp::Coords::UNIT;
         inv.div_scale(ms, ms_rate, ms_axis);
-        inv.div_rotator(rot, crate::natives::sin_tab);
+        inv.div_rotator(rot, ue_math::sin_tab);
         inv.div_scale(ps, ps_rate, ps_axis);
         let sgn = |s: Vec3| {
             let v = s[2] * s[1] * s[0];

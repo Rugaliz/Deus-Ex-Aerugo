@@ -6,18 +6,10 @@
 use crate::collision::*;
 use crate::physics::*;
 use crate::{Latent, Value, Vm, VmError};
+use ue_math::{dot, scale, sub};
 
 type Res<T> = Result<T, VmError>;
 
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn mul(a: Vec3, s: f32) -> Vec3 {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
 fn size(a: Vec3) -> f32 {
     dot(a, a).sqrt()
 }
@@ -336,7 +328,7 @@ impl Vm {
         if self.bp(a, "bCanGlide") && !self.bp(a, "bCanStrafe") && matches!(self.u8_at(a, o.physics), PHYS_FLYING | PHYS_SWIMMING) {
             let f = self.facing(a);
             let rate = self.fp(a, "AccelRate");
-            self.set_vec_at(a, o.acceleration, mul(f, rate));
+            self.set_vec_at(a, o.acceleration, scale(f, rate));
         }
     }
 
@@ -410,7 +402,7 @@ impl Vm {
             }
             dir[2] = 0.0;
             let rate = self.fp(a, "AccelRate");
-            self.set_vec_at(a, o.acceleration, mul(safe_normal(dir), rate));
+            self.set_vec_at(a, o.acceleration, scale(safe_normal(dir), rate));
             if self.vec_at(a, o.velocity)[2] >= 0.0 {
                 return Ok(false);
             }
@@ -439,10 +431,10 @@ impl Vm {
         if glide {
             dir = self.facing(a);
         } else if dist > 0.0 {
-            dir = mul(dir, 1.0 / dist);
+            dir = scale(dir, 1.0 / dist);
         }
         let rate = self.fp(a, "AccelRate");
-        let mut acc = mul(dir, rate);
+        let mut acc = scale(dir, rate);
         self.set_vec_at(a, o.acceleration, acc);
         if self.fp(a, "MoveTimer") < 0.0 {
             return Ok(true);
@@ -456,9 +448,9 @@ impl Vm {
         let speed = size(vel);
         if !glide && speed > 100.0 {
             // steer against sideways drift
-            let vn = mul(vel, 1.0 / speed);
+            let vn = scale(vel, 1.0 / speed);
             let k = (1.0 - dot(vn, dir)) * speed * 0.2;
-            acc = sub(acc, mul(sub(vn, dir), k));
+            acc = sub(acc, scale(sub(vn, dir), k));
             self.set_vec_at(a, o.acceleration, acc);
         }
         if self.fp(a, "AvgPhysicsTime") * speed * 1.4 <= dist {
@@ -662,7 +654,7 @@ impl Vm {
                 if phys == PHYS_SPIDER {
                     let r = self.cylinder(t).0;
                     let floor = self.vp(a, "Floor");
-                    dest = sub(dest, mul(floor, r));
+                    dest = sub(dest, scale(floor, r));
                 }
                 self.set_vp(a, "Destination", dest);
                 self.set_vp(a, "Focus", dest);
@@ -781,7 +773,7 @@ impl Vm {
             return Ok(0);
         }
         if hit.time < 1.0 {
-            let rest = mul(delta, 1.0 - hit.time);
+            let rest = scale(delta, 1.0 - hit.time);
             self.test_move(a, up, &mut hit)?;
             self.test_move(a, rest, &mut hit)?;
             if goal != 0 && hit.actor == goal {
@@ -829,7 +821,7 @@ impl Vm {
         let mut ok = true;
         let mut hit = CheckResult::none();
         while ok {
-            let delta = mul(dir, step);
+            let delta = scale(dir, step);
             let mut r = match mode {
                 1 => self.walk_move(a, delta, &mut hit, 0, 4.1, false)?,
                 2 => self.fly_move(a, delta, 0, 4.1, false)?,

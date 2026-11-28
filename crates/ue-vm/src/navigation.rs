@@ -5,6 +5,7 @@
 use crate::collision::*;
 use crate::physics::*;
 use crate::{Vm, VmError};
+use ue_math::{dot, sub};
 
 type Res<T> = Result<T, VmError>;
 
@@ -27,13 +28,6 @@ pub const R_JUMP: i32 = 8;
 pub const R_DOOR: i32 = 16;
 pub const R_SPECIAL: i32 = 32;
 pub const R_PLAYERONLY: i32 = 64;
-
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
 
 impl Vm {
     /// Puts a navigation point at the head of `Level.NavigationPointList` (linked through `nextNavigationPoint`), as the

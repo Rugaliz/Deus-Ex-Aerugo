@@ -5,14 +5,11 @@ use crate::mesh::MeshData;
 use crate::{camera_basis, raster_triangle, ActorDraw, Camera, Frame, MapView, Tex};
 use std::rc::Rc;
 use ue_assets::mesh::LodMesh;
+use ue_math::dot;
 
 const PF_MASKED: u32 = 0x2;
 const PF_TRANSLUCENT: u32 = 0x4;
 const PF_MODULATED: u32 = 0x40;
-
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
 
 /// `v >> rot`: rotates a mesh-space vector into the world (x forward, yaw about Z, pitch about Y, roll about X).
 fn rotate(v: [f32; 3], r: [i32; 3]) -> [f32; 3] {

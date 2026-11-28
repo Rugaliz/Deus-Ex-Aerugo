@@ -12,6 +12,7 @@ use crate::frame::{Frame, Vec3};
 use crate::raster::{clip_polygon, rasterize};
 use crate::span::{Span, SpanBuffer};
 use ue_assets::model::Model;
+use ue_math::{cos_tab, dot, sin_tab};
 
 pub const PF_INVISIBLE: u32 = 0x1;
 pub const PF_TRANSLUCENT: u32 = 0x4;
@@ -192,18 +193,6 @@ fn create_child(children: &mut Vec<Frame>, parent: &Frame, span: &SpanBuffer, zo
     children.push(c);
 }
 
-/// `GMath.SinTab` / `CosTab`: the engine's 16384-entry sine table.
-fn sin_tab(a: i32) -> f32 {
-    use std::sync::OnceLock;
-    static T: OnceLock<Vec<f32>> = OnceLock::new();
-    let t = T.get_or_init(|| (0..16384).map(|i| (i as f64 * 0.000_383_495_196_971_410_3).sin() as f32).collect());
-    t[((a >> 2) & 16383) as usize]
-}
-
-fn cos_tab(a: i32) -> f32 {
-    sin_tab(a.wrapping_add(16384))
-}
-
 /// `FCoords *= FCoords` for a transform with no origin: every axis re-expressed in the transform's axes.
 fn coords_mul(c: &mut [Vec3; 4], t: [Vec3; 3]) {
     for k in 0..4 {
@@ -259,10 +248,6 @@ struct Rec {
     far: i32,
     far_outside: bool,
     outside: bool,
-}
-
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// The world point under screen position `(sx, sy)` at view depth `z`.

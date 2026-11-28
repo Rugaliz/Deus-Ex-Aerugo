@@ -14,6 +14,7 @@ use ue_assets::level::Level;
 use ue_assets::model::Model;
 use ue_assets::texture::{Palette, Texture};
 use ue_package::ObjectRef;
+use ue_math::{dot, sub};
 
 /// Surface flags (`PF_*`) that matter here.
 const PF_INVISIBLE: u32 = 0x1;
@@ -150,13 +151,6 @@ pub struct Tex {
     pub w: u32,
     pub h: u32,
     pub rgba: Vec<u8>,
-}
-
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
 /// A map opened for rendering.

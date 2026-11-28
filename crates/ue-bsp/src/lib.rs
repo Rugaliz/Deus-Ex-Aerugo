@@ -12,21 +12,9 @@ mod trace;
 pub use coords::{safe_normal, sheer_snap, Coords};
 
 use ue_assets::model::Model;
+use ue_math::{add, cross, dot, scale};
 
-pub type Vec3 = [f32; 3];
-
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn cross(a: Vec3, b: Vec3) -> Vec3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-fn scale(a: Vec3, s: f32) -> Vec3 {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-fn add(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
+pub use ue_math::Vec3;
 
 /// `NF_NotCsg | NF_IsNew`-style flags that make a node plane non-solid for collision purposes.
 const NODE_NON_SOLID_FLAGS: u8 = 0x21;

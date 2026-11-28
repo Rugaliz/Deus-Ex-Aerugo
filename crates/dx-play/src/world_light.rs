@@ -32,8 +32,8 @@ impl Session {
     pub(crate) fn live_light(&mut self, a: u32) -> dx_light::Light {
         let vm = &mut self.vm;
         let rot = vm.rotation(a);
-        let (sp, cp) = (manager::sin_tab(rot[0]), manager::sin_tab(rot[0].wrapping_add(16384)));
-        let (sy, cy) = (manager::sin_tab(rot[1]), manager::sin_tab(rot[1].wrapping_add(16384)));
+        let (sp, cp) = (ue_math::sin_tab(rot[0]), ue_math::cos_tab(rot[0]));
+        let (sy, cy) = (ue_math::sin_tab(rot[1]), ue_math::cos_tab(rot[1]));
         let flag = |vm: &mut ue_vm::Vm, n: &'static str, b: u32| if vm.bp(a, n) { b } else { 0 };
         dx_light::Light {
             pos: vm.location(a),

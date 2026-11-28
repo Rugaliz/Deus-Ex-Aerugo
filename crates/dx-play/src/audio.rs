@@ -447,7 +447,7 @@ impl Audio {
             let r2 = r2e as f32;
             let dist = r2e.sqrt();
             let v = if (rad10 as f64 * rad10 as f64) > r2 as f64 { (dist / rad10 as f64) * angle as f64 } else { angle as f64 };
-            let mut pan = ftol(v * 28671.125f32 as f64 * 0.3183098861837907 + 16383.0);
+            let mut pan = ftol(v * 28671.125f32 as f64 * std::f64::consts::FRAC_1_PI + 16383.0);
             pan = pan.clamp(0, 0x7fff);
             // i. distance attenuation from the camera
             let mut att = 1.0 - dist / c.radius as f64;

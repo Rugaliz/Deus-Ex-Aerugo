@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ue-math = { path = "../ue-math" }
 dx-vis = { path = "../dx-vis" }
 dx-input = { path = "../dx-input" }
 ue-registry = { path = "../ue-registry" }

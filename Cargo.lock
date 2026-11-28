@@ -183,6 +183,7 @@ version = "1.0.0-rc.2"
 dependencies = [
  "ue-assets",
  "ue-bsp",
+ "ue-math",
  "ue-package",
  "ue-registry",
 ]
@@ -203,6 +204,7 @@ dependencies = [
  "ue-assets",
  "ue-bsp",
  "ue-config",
+ "ue-math",
  "ue-package",
  "ue-registry",
  "ue-vm",
@@ -217,6 +219,7 @@ dependencies = [
  "png",
  "ue-assets",
  "ue-bsp",
+ "ue-math",
  "ue-package",
 ]
 
@@ -226,6 +229,7 @@ version = "1.0.0-rc.2"
 dependencies = [
  "ue-assets",
  "ue-bsp",
+ "ue-math",
 ]
 
 [[package]]
@@ -237,6 +241,7 @@ dependencies = [
  "dx-soft",
  "ue-assets",
  "ue-bsp",
+ "ue-math",
  "ue-registry",
 ]
 
@@ -862,6 +867,7 @@ dependencies = [
 name = "ue-assets"
 version = "1.0.0-rc.2"
 dependencies = [
+ "ue-math",
  "ue-package",
 ]
 
@@ -870,6 +876,7 @@ name = "ue-bsp"
 version = "1.0.0-rc.2"
 dependencies = [
  "ue-assets",
+ "ue-math",
  "ue-package",
 ]
 
@@ -879,6 +886,10 @@ version = "1.0.0-rc.2"
 dependencies = [
  "ue-package",
 ]
+
+[[package]]
+name = "ue-math"
+version = "1.0.0-rc.2"
 
 [[package]]
 name = "ue-package"
@@ -903,6 +914,7 @@ dependencies = [
  "ue-assets",
  "ue-bsp",
  "ue-config",
+ "ue-math",
  "ue-package",
  "ue-registry",
 ]

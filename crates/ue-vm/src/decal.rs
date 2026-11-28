@@ -5,6 +5,7 @@
 use crate::collision::Vec3;
 use crate::Vm;
 use ue_assets::model::Model;
+use ue_math::{add, dot, scale, sub};
 
 /// One surface a decal lies on: its four corners (world coordinates; the engine keeps them relative to the surface's
 /// base point) and the nodes of the surface they touch.
@@ -24,18 +25,6 @@ pub struct DecalPlace {
     pub surfs: Vec<DecalSurf>,
 }
 
-fn add(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn mul(a: Vec3, s: f32) -> Vec3 {
-    [a[0] * s, a[1] * s, a[2] * s]
-}
-fn dot(a: Vec3, b: Vec3) -> f32 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
 fn size(a: Vec3) -> f32 {
     ((dot(a, a)) as f64).sqrt() as f32
 }
@@ -205,7 +194,7 @@ impl Vm {
         let o = self.offsets();
         let loc = self.vec_at(a, o.location);
         let fwd = crate::natives::rotate_vector([1.0, 0.0, 0.0], self.rot_of(a), false);
-        let dir = mul(safe_normal(mul(fwd, -1.0)), trace_distance);
+        let dir = scale(safe_normal(scale(fwd, -1.0)), trace_distance);
         let mut dd = decal_dir;
         let mut random = false;
         if dd == [0.0; 3] {
@@ -225,7 +214,7 @@ impl Vm {
         }
         let end = add(loc, dir);
         let Some(node) = self.model_hit_node(loc, end) else { return false };
-        let along = |base: Vec3, n: Vec3| add(loc, mul(sub(end, loc), dot(sub(base, loc), n) / dot(sub(end, loc), n)));
+        let along = |base: Vec3, n: Vec3| add(loc, scale(sub(end, loc), dot(sub(base, loc), n) / dot(sub(end, loc), n)));
         let s0 = m.nodes[node as usize].i_surf;
         if s0 < 0 {
             return false;
@@ -250,13 +239,13 @@ impl Vm {
         }
         // corners
         let usize_ = self.texture_size(texture).0;
-        let scale = self.fp(a, "DrawScale");
-        let half = ((scale * scale * usize_ * usize_ * 0.5) as f64).sqrt() as f32;
+        let draw_scale = self.fp(a, "DrawScale");
+        let half = ((draw_scale * draw_scale * usize_ * usize_ * 0.5) as f64).sqrt() as f32;
         let (mut c0, mut c1);
         let mut use_random = random;
         if !random {
             let d = dot(dd, n);
-            let u = sub(dd, mul(n, d));
+            let u = sub(dd, scale(n, d));
             if u[0].abs() < 1e-4 && u[1].abs() < 1e-4 && u[2].abs() < 1e-4 {
                 dd = sub(base, hit);
                 use_random = true;
@@ -274,22 +263,22 @@ impl Vm {
         }
         if use_random {
             let d = dot(dd, n);
-            c0 = sub(dd, mul(n, d));
+            c0 = sub(dd, scale(n, d));
             c1 = [c0[1] * n[2] - c0[2] * n[1], c0[2] * n[0] - c0[0] * n[2], c0[0] * n[1] - c0[1] * n[0]];
         }
-        let (c0, c1) = (mul(safe_normal(c0), half), mul(safe_normal(c1), half));
-        let verts = [add(hit, c0), add(hit, c1), add(hit, mul(c0, -1.0)), add(hit, mul(c1, -1.0))];
+        let (c0, c1) = (scale(safe_normal(c0), half), scale(safe_normal(c1), half));
+        let verts = [add(hit, c0), add(hit, c1), add(hit, scale(c0, -1.0)), add(hit, scale(c1, -1.0))];
         let nodes = touched_nodes(m, self.world_model_gen, surf, &verts);
         let mut entries = vec![DecalSurf { surf, verts, nodes }];
         // spread over neighbouring surfaces
         let nn = safe_normal(n);
-        let off = mul(nn, -16.0);
+        let off = scale(nn, -16.0);
         let (e1, e2) = (sub(verts[1], verts[0]), sub(verts[3], verts[0]));
         for i in 0..ml.max(0) {
             for j in 0..ml {
                 let fi = (i as f32 + 1.0) / ml as f32;
                 let fj = (j as f32 + 1.0) / ml as f32;
-                let p = add(mul(e2, fj), add(mul(e1, fi), verts[0]));
+                let p = add(scale(e2, fj), add(scale(e1, fi), verts[0]));
                 let (start, stop) = (sub(p, off), add(off, p));
                 let Some(node2) = self.model_hit_node(start, stop) else { continue };
                 let hs = m.nodes[node2 as usize].i_surf;
@@ -297,7 +286,7 @@ impl Vm {
                     continue;
                 }
                 let (hb, hn) = (surf_base(m, hs as usize), surf_normal(m, hs as usize));
-                let pt = add(start, mul(sub(stop, start), dot(sub(hb, start), hn) / dot(sub(stop, start), hn)));
+                let pt = add(start, scale(sub(stop, start), dot(sub(hb, start), hn) / dot(sub(stop, start), hn)));
                 let s2 = find_surf(m, node2, pt);
                 if s2 < 0 || entries.iter().any(|e| e.surf == s2 as usize) {
                     continue;
@@ -315,17 +304,17 @@ impl Vm {
                 for k in 0..4 {
                     let v = verts[k];
                     let a1 = sub(v, n);
-                    let p = add(a1, mul(sub(v, a1), dot(sub(b2, a1), n2) / dot(sub(v, a1), n2)));
+                    let p = add(a1, scale(sub(v, a1), dot(sub(b2, a1), n2) / dot(sub(v, a1), n2)));
                     let a2 = sub(v, n2);
-                    let b = add(a2, mul(sub(v, a2), dot(sub(b2, a2), n2) / dot(sub(v, a2), n2)));
+                    let b = add(a2, scale(sub(v, a2), dot(sub(b2, a2), n2) / dot(sub(v, a2), n2)));
                     let fb = size(sub(v, b)) / cos;
                     let fp = size(sub(v, p)) / cos;
                     let mut d = sub(b, p);
                     let sq = dot(d, d);
                     if sq > 1e-8 {
-                        d = mul(d, 1.0 / sq.sqrt());
+                        d = scale(d, 1.0 / sq.sqrt());
                     }
-                    folded[k] = sub(b, mul(d, fp - fb));
+                    folded[k] = sub(b, scale(d, fp - fb));
                 }
                 let nodes = touched_nodes(m, self.world_model_gen, s2, &folded);
                 entries.push(DecalSurf { surf: s2, verts: folded, nodes });
@@ -375,12 +364,12 @@ impl Vm {
         out
     }
 
-    fn clip_decal_pieces(&self, a: u32, scale: f32) -> Vec<Vec<(Vec3, [f32; 2])>> {
+    fn clip_decal_pieces(&self, a: u32, draw_scale: f32) -> Vec<Vec<(Vec3, [f32; 2])>> {
         let mut out = Vec::new();
         let Some(place) = self.decals.get(&a) else { return out };
         let Some(model) = self.world_model.as_ref() else { return out };
         let m: &Model = model;
-        if scale == 0.0 {
+        if draw_scale == 0.0 {
             return out;
         }
         for e in &place.surfs {
@@ -390,7 +379,7 @@ impl Vm {
                 continue;
             }
             let n = surf_normal(m, e.surf);
-            let lift = mul(safe_normal(n), 0.75);
+            let lift = scale(safe_normal(n), 0.75);
             let ua = safe_normal(sub(e.verts[1], e.verts[0]));
             let va = safe_normal(sub(e.verts[3], e.verts[0]));
             let nodes: Vec<usize> = if e.nodes.is_empty() {
@@ -407,7 +396,7 @@ impl Vm {
                     poly.into_iter()
                         .map(|p| {
                             let r = sub(p, e.verts[0]);
-                            (add(p, lift), [dot(r, ua) / scale, dot(r, va) / scale])
+                            (add(p, lift), [dot(r, ua) / draw_scale, dot(r, va) / draw_scale])
                         })
                         .collect(),
                 );
@@ -421,10 +410,10 @@ impl Vm {
     pub fn decal_axes(&mut self, a: u32) -> Option<(Vec3, Vec3, Vec3)> {
         let place = self.decals.get(&a)?.clone();
         // `ClipDecal` lifts decals off their surface by 0.75 along its unit normal (10b2b304)
-        let lift = mul(safe_normal(place.normal), 0.75);
+        let lift = scale(safe_normal(place.normal), 0.75);
         if let Some(e) = place.surfs.first() {
-            let right = mul(sub(e.verts[1], e.verts[0]), 0.5);
-            let up = mul(sub(e.verts[3], e.verts[0]), 0.5);
+            let right = scale(sub(e.verts[1], e.verts[0]), 0.5);
+            let up = scale(sub(e.verts[3], e.verts[0]), 0.5);
             return Some((add(place.center, lift), right, up));
         }
         let n = place.normal;

@@ -3,7 +3,7 @@
 use crate::payload;
 use ue_package::{Error, Package, Reader, Result};
 
-pub type Vec3 = [f32; 3];
+pub use ue_math::Vec3;
 
 fn vec3(r: &mut Reader) -> Result<Vec3> {
     Ok([r.f32()?, r.f32()?, r.f32()?])

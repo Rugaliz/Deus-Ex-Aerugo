@@ -2,6 +2,7 @@
 //! 103f3050) and `UModel::LineCheck` (103f3c20; zero extent 103f3560, box walk 103f42f0, bevel test 103f5b80).
 
 use crate::*;
+use ue_math::sub;
 
 /// Extra slack the engine adds to the box extent while walking the BSP (never when testing hulls).
 const NODE_EXTENT_PAD: f32 = 1.1;
@@ -441,10 +442,6 @@ struct ZState {
     extra: u32,
     /// Where the walk first entered solid, and the node whose plane was crossed.
     hit: Option<(Vec3, usize)>,
-}
-
-fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
 #[cfg(test)]

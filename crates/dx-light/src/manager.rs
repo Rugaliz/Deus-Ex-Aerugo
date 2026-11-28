@@ -6,6 +6,7 @@
 
 use crate::Light;
 use std::sync::OnceLock;
+use ue_math::{sin_tab, sub};
 
 type V3 = [f32; 3];
 
@@ -76,11 +77,6 @@ fn tables() -> &'static Tables {
         }
         Tables { falloff, isqrt_mant, isqrt_exp, mask }
     })
-}
-
-/// `GMath.SinTab`: the engine's 16384-entry sine table (65536 rotator units per turn).
-pub fn sin_tab(a: i32) -> f32 {
-    ue_assets::light::sin_tab(a)
 }
 
 /// `fistp` with the FPU's round-to-nearest-even.
@@ -201,10 +197,6 @@ struct Entry {
     cone: u8,
     period: u8,
     phase: u8,
-}
-
-fn sub(a: V3, b: V3) -> V3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
 /// The colour table of a light (light entry): per illumination 0..255 the packed 7-bit colour added to the lightmap.

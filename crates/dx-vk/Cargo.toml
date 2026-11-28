@@ -6,6 +6,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+ue-math = { path = "../ue-math" }
 ash = "0.38"
 dx-soft = { path = "../dx-soft" }
 dx-light = { path = "../dx-light" }
