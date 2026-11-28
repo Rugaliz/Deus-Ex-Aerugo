@@ -1,5 +1,6 @@
 //! CPU reference renderer: textured world BSP of a map, flat shaded, no lightmaps.
 //! It exists to check geometry assembly and texture mapping before the Vulkan renderer; it is not fast.
+#![forbid(unsafe_code)]
 
 pub mod mesh;
 mod actors;

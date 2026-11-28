@@ -362,7 +362,7 @@ impl Session {
     /// Which actors and zones count comes from the original's visibility pass (`dx-vis`: the front-to-back BSP walk with
     /// span-buffer occlusion and zone portals), so actors behind walls are not stamped.
     pub fn mark_rendered(&mut self, cam: &Camera) {
-        let prof = std::env::var_os("DX_STEP_PROFILE").is_some();
+        let prof = crate::step_profile() != 0;
         let mut t = std::time::Instant::now();
         let lap = |name: &'static str, t: &mut std::time::Instant| {
             if prof {

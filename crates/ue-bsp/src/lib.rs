@@ -3,6 +3,7 @@
 //! Distances use the engine's plane convention: `dist(p) = n . p - W`, positive in front of the plane. Everything is
 //! done in `f32` like the original. A mover's brush is checked with its owner frame (`ABrush::ToWorld`): the engine
 //! moves the brush planes into the world and keeps the query box world-aligned.
+#![forbid(unsafe_code)]
 
 mod coords;
 pub mod fill;

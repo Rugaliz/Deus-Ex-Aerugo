@@ -27,7 +27,7 @@ pub struct UiQuad {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Push {
     rect: [f32; 4],
     uv: [f32; 4],
@@ -252,7 +252,7 @@ impl UiRenderer {
                     color: [color[0], color[1], color[2], if flags & PF_MASKED != 0 { 1.0 } else { 0.0 }],
                     viewport: [width as f32, height as f32, 0.0, 0.0],
                 };
-                let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+                let bytes = bytemuck::bytes_of(&push);
                 d.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
                 d.cmd_draw(cb, 6, 1, 0, 0);
                 self.drawn += 1;
@@ -283,7 +283,7 @@ impl UiRenderer {
                 color: [byte(fog[0]), byte(fog[1]), byte(fog[2]), 1.0],
                 viewport: [width as f32, height as f32, 0.0, 0.0],
             };
-            let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+            let bytes = bytemuck::bytes_of(&push);
             d.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
             d.cmd_draw(cb, 6, 1, 0, 0);
         }

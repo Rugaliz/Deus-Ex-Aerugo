@@ -2,6 +2,7 @@
 //!
 //! Loads packages in the order the game configures them, resolves inheritance across packages, computes the
 //! in-memory layout of every class, struct and function frame, and can create instances filled with default values.
+#![forbid(unsafe_code)]
 
 mod defaults;
 mod config;

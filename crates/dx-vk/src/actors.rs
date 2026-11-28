@@ -62,7 +62,7 @@ pub struct DetailPoly {
 
 /// Push constants of a run of mesh triangles: view-projection, (alpha test, unused...).
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct LodPush {
     vp: [f32; 16],
     params: [u32; 4],
@@ -79,7 +79,7 @@ const MAX_SLOTS: usize = 8192;
 
 /// Push constants of a decal piece: view-projection, (first slot vec4 as bits, unused, texture width, height).
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct DecalPush {
     vp: [f32; 16],
     params: [f32; 4],
@@ -87,7 +87,7 @@ struct DecalPush {
 
 /// Push constants of a sprite: view-projection, centre, half-width and half-height axes, (glow, kind, alpha test).
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct SpritePush {
     vp: [f32; 16],
     center: [f32; 4],
@@ -716,7 +716,7 @@ impl ActorRenderer {
                         };
                         cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, pipeline);
                         cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.sprite_layout, 0, &[tex.set], &[]);
-                        let bytes = std::slice::from_raw_parts(&push as *const SpritePush as *const u8, std::mem::size_of::<SpritePush>());
+                        let bytes = bytemuck::bytes_of(&push);
                         cx.device.cmd_push_constants(cb, self.sprite_layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
                         cx.device.cmd_draw(cb, 6, 1, 0, 0);
                     }
@@ -905,6 +905,8 @@ impl ActorRenderer {
         }
         let base = self.lod_cursor;
         self.lod_cursor += verts.len();
+        // SAFETY: `lod_cursor + verts.len() <= lod_end` (checked above), within the frame slot's part of the mapped
+        // vertex buffer (`begin_frame`); the rest are Vulkan calls (see the crate's Safety section)
         unsafe {
             std::ptr::copy_nonoverlapping(verts.as_ptr(), self.lod_ptr.0.add(base), verts.len());
             cx.device.cmd_bind_vertex_buffers(cb, 0, &[self.lod_buf.buffer], &[0]);
@@ -917,7 +919,7 @@ impl ActorRenderer {
                 cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, pipeline);
                 cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.lod_layout, 0, &[set, self.light_set], &[]);
                 let push = LodPush { vp: *vp, params: [masked as u32, 0, 0, 0], clip: self.clip };
-                let bytes = std::slice::from_raw_parts(&push as *const LodPush as *const u8, std::mem::size_of::<LodPush>());
+                let bytes = bytemuck::bytes_of(&push);
                 cx.device.cmd_push_constants(cb, self.lod_layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
                 let marked = mark.filter(|_| matches!(kind, Kind::Opaque));
                 if let Some(m) = marked {
@@ -1027,12 +1029,13 @@ impl ActorRenderer {
         }
         let base = self.lod_cursor;
         self.lod_cursor += verts.len();
+        // SAFETY: as in `draw_mesh`: `lod_cursor + verts.len() <= lod_end`, checked above
         unsafe {
             std::ptr::copy_nonoverlapping(verts.as_ptr(), self.lod_ptr.0.add(base), verts.len());
             cx.device.cmd_bind_vertex_buffers(cb, 0, &[self.lod_buf.buffer], &[0]);
             cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, self.detail_pipeline);
             let push = LodPush { vp: *vp, params: [0; 4], clip: [0.0; 4] };
-            let bytes = std::slice::from_raw_parts(&push as *const LodPush as *const u8, std::mem::size_of::<LodPush>());
+            let bytes = bytemuck::bytes_of(&push);
             cx.device.cmd_push_constants(cb, self.lod_layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
             for (set, first, count) in runs {
                 cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.lod_layout, 0, &[set, self.light_set], &[]);
@@ -1044,6 +1047,8 @@ impl ActorRenderer {
     /// Starts a new frame of lighting slots and triangles in frame slot `slot`'s parts of the buffers (call once per
     /// frame, before the first `draw`).
     pub fn begin_frame(&mut self, slot: usize) {
+        // the cursors index the mapped buffers, which hold FRAMES_IN_FLIGHT parts
+        assert!(slot < crate::FRAMES_IN_FLIGHT, "frame slot {slot} out of range");
         self.light_cursor = slot * MAX_SLOTS;
         self.light_end = self.light_cursor + MAX_SLOTS;
         self.lod_cursor = slot * MAX_LOD_VERTICES;
@@ -1073,12 +1078,14 @@ impl ActorRenderer {
         }
         let first = self.light_cursor * SLOT_VEC4S;
         self.light_cursor += slots;
+        // SAFETY: `light_cursor + slots <= light_end` (checked above): the vec4s fit the frame slot's part of the mapped
+        // slot buffer
         unsafe {
             std::ptr::copy_nonoverlapping(verts.as_ptr(), self.light_ptr.0.add(first), verts.len());
             let push = DecalPush { vp: *vp, params: [f32::from_bits(first as u32), 0.0, size.0.max(1) as f32, size.1.max(1) as f32] };
             cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, self.decal_pipeline);
             cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.decal_layout, 0, &[set, self.light_set], &[]);
-            let bytes = std::slice::from_raw_parts(&push as *const DecalPush as *const u8, std::mem::size_of::<DecalPush>());
+            let bytes = bytemuck::bytes_of(&push);
             cx.device.cmd_push_constants(cb, self.decal_layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
             cx.device.cmd_draw(cb, (verts.len() / 2) as u32, 1, 0, 0);
         }

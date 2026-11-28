@@ -126,6 +126,7 @@ impl RectStaging {
         if rgba.len() != n || n == 0 || at + n > self.capacity {
             return false;
         }
+        // SAFETY: `at + n <= capacity` (checked above), the size of each mapped staging buffer
         unsafe { std::ptr::copy_nonoverlapping(rgba.as_ptr(), self.buffers[self.slot].1.0.add(at), n) };
         self.used = at + n;
         self.rects.push(
@@ -235,6 +236,7 @@ impl Staging {
             if !self.dirty {
                 self.slot = (self.slot + 1) % self.buffers.len();
             }
+            // SAFETY: each mapped staging buffer is `width * height * 4` = `n` bytes, and `rgba.len() == n`
             unsafe { std::ptr::copy_nonoverlapping(rgba.as_ptr(), self.buffers[self.slot].1.0, n) };
             self.dirty = true;
         }

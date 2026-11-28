@@ -37,6 +37,7 @@ pub fn save_free_space(dir: Option<&std::path::Path>) -> i32 {
         use std::os::unix::ffi::OsStrExt;
         let Some(dir) = dir else { return 0 };
         let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return 0 };
+        // SAFETY: `statvfs` is a C struct of integers, for which all zeroes is a valid value
         let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
         // SAFETY: a NUL-terminated path and a zeroed `statvfs` the call fills in
         if unsafe { libc::statvfs(path.as_ptr(), &mut st) } != 0 {
@@ -159,6 +160,7 @@ pub fn now_civil() -> [i32; 6] {
         #[cfg(unix)]
         {
             let t: libc::time_t = secs as libc::time_t;
+            // SAFETY: `tm` is a C struct of integers (and a null zone name), for which all zeroes is a valid value
             let mut tm: libc::tm = unsafe { std::mem::zeroed() };
             // SAFETY: a valid time and a zeroed `tm` that `localtime_r` fills in
             if !unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {

@@ -6,6 +6,8 @@
 // The native handlers share one signature (`args: &mut Vec<Value>`: some resize the argument list), so the ones
 // that only read it keep that type too.
 #![allow(clippy::ptr_arg)]
+// Every unsafe block (OS calls for disk space and local time) says why it is sound.
+#![warn(clippy::undocumented_unsafe_blocks)]
 
 pub mod ai;
 pub mod event_manager;

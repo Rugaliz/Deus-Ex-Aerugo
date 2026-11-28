@@ -254,7 +254,7 @@ impl Session {
     pub fn compute_visibility(&mut self, cam: &Camera, w: i32, h: i32) -> (Vec<u32>, Vec<FrameVis>) {
         self.vis_boxes.clear();
         self.vis_cands = None;
-        let prof = std::env::var_os("DX_STEP_PROFILE").is_some();
+        let prof = crate::step_profile() != 0;
         let mut t = std::time::Instant::now();
         let lap = |name: &'static str, t: &mut std::time::Instant| {
             if prof {
@@ -388,7 +388,7 @@ impl Session {
     fn vis_sprites(&mut self, f: &Frame) -> FrameInput {
         let t0 = std::time::Instant::now();
         let r = self.vis_sprites_inner(f);
-        if std::env::var_os("DX_STEP_PROFILE").is_some() {
+        if crate::step_profile() != 0 {
             let e = t0.elapsed().as_secs_f64();
             crate::STEP_PROFILE.with(|p| *p.borrow_mut().entry("    sprite callback").or_insert(0.0) += e);
         }

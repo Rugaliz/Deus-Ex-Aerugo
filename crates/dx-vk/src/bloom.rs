@@ -32,7 +32,7 @@ impl Default for BloomParams {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Push {
     texel: [f32; 2],
     threshold: f32,
@@ -251,7 +251,7 @@ impl Bloom {
                 cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, if load { self.up } else { self.down });
                 cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[set], &[]);
                 let push = Push { texel, threshold: p.threshold, knee: p.knee.max(1e-3), strength: p.strength, mode };
-                cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::FRAGMENT, 0, std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>()));
+                cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::FRAGMENT, 0, bytemuck::bytes_of(&push));
                 cx.device.cmd_draw(cb, 3, 1, 0, 0);
                 cx.device.cmd_end_rendering(cb);
                 let done = [barrier(dst.image, vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, attach, write, frag, sampled)];
@@ -284,7 +284,7 @@ impl Bloom {
             crate::set_stencil(cx, cb, crate::Stencil::Off);
             cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, self.apply);
             cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[self.sets[self.slot][1]], &[]);
-            cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::FRAGMENT, 0, std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>()));
+            cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::FRAGMENT, 0, bytemuck::bytes_of(&push));
             cx.device.cmd_draw(cb, 3, 1, 0, 0);
         }
     }

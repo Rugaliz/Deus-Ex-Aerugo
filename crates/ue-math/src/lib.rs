@@ -9,6 +9,7 @@
 //!
 //! Every function is `#[inline]`: they are called in the physics, collision and visibility inner loops of other
 //! crates, and the release profile has no LTO.
+#![forbid(unsafe_code)]
 
 /// A location or direction in world units (`FVector`).
 pub type Vec3 = [f32; 3];

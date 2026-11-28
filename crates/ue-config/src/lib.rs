@@ -5,6 +5,7 @@
 //! first: the shipped defaults (`Default.ini` / `DefUser.ini`), the ini in the game folder (read only, so the settings of an
 //! existing installation carry over), and the port's own file in the per-user configuration directory. Only the last layer
 //! is ever written. Localised text comes from `<Package>.int` in the game's `System` folder.
+#![forbid(unsafe_code)]
 
 mod ini;
 

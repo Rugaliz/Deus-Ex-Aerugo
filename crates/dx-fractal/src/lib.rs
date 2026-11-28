@@ -5,6 +5,7 @@
 //! Everything here is plain data processing with no engine dependency: the caller loads the parameters (see
 //! `ue_assets::procedural::WaterParams`), steps the simulation when the texture's clock says so, and turns the 8-bit
 //! result into colours with the texture's palette.
+#![forbid(unsafe_code)]
 
 pub mod clock;
 pub mod fire;

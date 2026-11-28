@@ -1,6 +1,7 @@
 //! Static lightmaps. The map file does not store light colours: per surface it stores a rectangle of texels and, for each
 //! light that reaches the surface, one shadow bit per texel. The engine computes the colour of every texel when the surface
 //! is first drawn; this crate does the same once per map (spec: `docs/formats/lightmap-format.md`).
+#![forbid(unsafe_code)]
 
 pub mod manager;
 

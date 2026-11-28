@@ -2,6 +2,7 @@
 //!
 //! This crate only understands the container: header, name table, import table and export table.
 //! Object payloads are exposed as raw byte slices.
+#![forbid(unsafe_code)]
 
 use std::fmt;
 use std::path::Path;

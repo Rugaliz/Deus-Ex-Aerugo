@@ -1,6 +1,7 @@
 //! An interactive session on the headless engine: a map loaded into the VM with all its actors running, a walking player
 //! pawn driven by input, and the software renderer's view from the player's eyes with simple markers for pawns.
 //! No window code lives here (see `main.rs`), so the whole loop can run and be tested without a display.
+#![forbid(unsafe_code)]
 
 pub mod audio;
 pub mod clock;
@@ -435,7 +436,7 @@ impl Session {
     fn tick_world(&mut self, dt: f32) {
         // a game draws every frame: what the camera sees counts as rendered (`LastRenderTime`, zone render times)
         // even when nothing is drawn (headless runs), so stasis and the "not seen for a while" rules behave as in play
-        let prof = std::env::var_os("DX_STEP_PROFILE").is_some();
+        let prof = step_profile() != 0;
         let mut t = std::time::Instant::now();
         let lap = |name: &'static str, t: &mut std::time::Instant| {
             if prof {
@@ -511,7 +512,7 @@ impl Session {
             self.audio = Some(a);
         }
         lap("audio", &mut t);
-        if prof && self.frames.is_multiple_of(120) && std::env::var_os("DX_STEP_PROFILE").is_some_and(|v| v != "quiet") {
+        if prof && self.frames.is_multiple_of(120) && step_profile() == 1 {
             STEP_PROFILE.with(|p| {
                 let mut v: Vec<_> = p.borrow().iter().map(|(k, v)| (*k, *v)).collect();
                 v.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -614,8 +615,33 @@ pub fn vk_validation() -> bool {
     std::env::var_os("DX_VALIDATION").is_some_and(|v| v != "0")
 }
 
+/// Step profiling: 0 off, 1 gathered and printed every 120 frames, 2 gathered quietly (`take_step_profile` reads
+/// it). Starts from `DX_STEP_PROFILE` (`quiet` for 2, anything else for 1) on first use.
+static STEP_PROFILE_MODE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(u8::MAX);
+
+/// The step profiling mode (see `STEP_PROFILE_MODE`).
+pub(crate) fn step_profile() -> u8 {
+    use std::sync::atomic::Ordering;
+    let m = STEP_PROFILE_MODE.load(Ordering::Relaxed);
+    if m != u8::MAX {
+        return m;
+    }
+    let m = match std::env::var_os("DX_STEP_PROFILE") {
+        None => 0,
+        Some(v) if v == "quiet" => 2,
+        Some(_) => 1,
+    };
+    STEP_PROFILE_MODE.store(m, Ordering::Relaxed);
+    m
+}
+
+/// Gathers the step phases without printing them (the bench reads them with `take_step_profile`).
+pub fn set_step_profile_quiet() {
+    STEP_PROFILE_MODE.store(2, std::sync::atomic::Ordering::Relaxed);
+}
+
 thread_local! {
-    /// `DX_STEP_PROFILE=1`: seconds per phase of `tick_world`, printed every 120 frames.
+    /// With step profiling on: seconds per phase of `tick_world`.
     pub(crate) static STEP_PROFILE: std::cell::RefCell<std::collections::HashMap<&'static str, f64>> = std::cell::RefCell::new(std::collections::HashMap::new());
 }
 

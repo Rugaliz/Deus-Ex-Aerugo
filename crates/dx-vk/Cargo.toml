@@ -12,6 +12,7 @@ dx-soft = { path = "../dx-soft" }
 dx-light = { path = "../dx-light" }
 ue-assets = { path = "../ue-assets" }
 ue-bsp = { path = "../ue-bsp" }
+bytemuck = { version = "1.25.2", features = ["derive"] }
 
 [dev-dependencies]
 ue-registry = { path = "../ue-registry" }

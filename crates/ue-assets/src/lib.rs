@@ -1,4 +1,5 @@
 //! Loaders for asset objects whose data is not covered by the tagged property stream.
+#![forbid(unsafe_code)]
 
 pub mod audio;
 pub mod files;

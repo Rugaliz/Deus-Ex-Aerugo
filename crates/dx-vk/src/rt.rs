@@ -79,6 +79,7 @@ pub fn static_blas(cx: &Context, positions: &[[f32; 3]], indices: &[u32]) -> Res
     let host = vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
     let (vbuf, vaddr) = cx.create_buffer_addressed(std::mem::size_of_val(positions) as u64, input, host)?;
     let (ibuf, iaddr) = cx.create_buffer_addressed(std::mem::size_of_val(indices) as u64, input, host)?;
+    // SAFETY: both buffers were just made with exactly the size of the data copied in, mapped whole
     unsafe {
         let p = cx.device.map_memory(vbuf.memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())? as *mut [f32; 3];
         std::ptr::copy_nonoverlapping(positions.as_ptr(), p, positions.len());
@@ -141,6 +142,7 @@ impl Growable {
     fn write<T: Copy>(&mut self, cx: &Context, data: &[T]) -> Result<bool> {
         let made = self.ensure(cx, std::mem::size_of_val(data) as u64)?;
         let (_, _, p) = self.buffer.as_ref().unwrap();
+        // SAFETY: `ensure` made the mapped buffer at least `size_of_val(data)` bytes
         unsafe { std::ptr::copy_nonoverlapping(data.as_ptr() as *const u8, p.0, std::mem::size_of_val(data)) };
         Ok(made)
     }

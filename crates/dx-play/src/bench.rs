@@ -32,7 +32,7 @@ fn rss_mib() -> (f64, f64) {
 
 pub fn run(session: &mut Session, size: (u32, u32), seconds: f64, turn_deg_per_s: f32, csv: Option<String>, profile: Option<String>) -> Result<(), String> {
     // the step's phases, gathered without printing
-    unsafe { std::env::set_var("DX_STEP_PROFILE", "quiet") };
+    dx_play::set_step_profile_quiet();
     let renderer = session.make_vk_renderer(&[])?;
     println!("Vulkan device: {}; {}x{}; {seconds} s, turning {turn_deg_per_s} deg/s", renderer.cx.device_name, size.0, size.1);
     // as the window: the recording on a thread of its own (`DX_RENDER_THREAD=0`: on this one)

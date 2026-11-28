@@ -1,5 +1,18 @@
 //! Vulkan renderer. Step 1: instance + device (Vulkan 1.3 dynamic rendering), an offscreen colour+depth target and
 //! readback to RGBA8, so frames can be checked headlessly (and compared with the CPU renderer `dx-soft`).
+//!
+//! # Safety
+//!
+//! This is the one crate of the workspace that is mostly `unsafe`: `ash` exposes the Vulkan C API as it is, so every
+//! call into it is an `unsafe` block. Those blocks rely on the same rules throughout instead of a comment each:
+//! - every handle comes from this `Context`'s device and is destroyed by its owner's `destroy`, after
+//!   `device_wait_idle` or after the frame slot that used it was waited for (`FRAMES_IN_FLIGHT`);
+//! - command buffers are recorded on one thread at a time (the render thread owns the renderer, RENDER_THREAD.md);
+//! - the create-info structs passed in live until the call returns (ash's builders borrow their arrays).
+//!
+//! The other unsafe code writes into or reads from mapped host-visible memory (`Mapped`); each of those blocks says
+//! which bounds check keeps it inside the buffer. Push constants go through `bytemuck` (no padding, checked at
+//! compile time).
 
 /// D3DDrv's texture stage setup (10009e20, asm) with the shipped `UseMipmapping=True`, `UseTrilinear=False`: magnify
 /// and minify LINEAR (POINT for `PF_NoSmooth`), mip levels POINT (the nearest level, no blend between levels) and a mip
@@ -602,6 +615,7 @@ impl Context {
             usage,
             vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
         )?;
+        // SAFETY: the buffer was just made with at least `size` bytes (`size_of_val(data)`), mapped whole
         unsafe {
             let p = self.device.map_memory(buf.memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())? as *mut u8;
             std::ptr::copy_nonoverlapping(data.as_ptr() as *const u8, p, size as usize);
@@ -1041,6 +1055,8 @@ impl Offscreen {
     pub fn read_pixels(&self, cx: &Context, buf: &Buffer) -> Result<Vec<u8>> {
         let n = (self.width * self.height) as usize * self.pixel_bytes();
         let mut raw = vec![0u8; n];
+        assert!(buf.size as usize >= n, "read-back buffer too small for the target");
+        // SAFETY: the mapped buffer holds at least `n` bytes (asserted above), `raw` exactly `n`
         unsafe {
             let p = cx.device.map_memory(buf.memory, 0, vk::WHOLE_SIZE, vk::MemoryMapFlags::empty())? as *const u8;
             std::ptr::copy_nonoverlapping(p, raw.as_mut_ptr(), n);
@@ -1138,7 +1154,7 @@ pub fn render_triangles(cx: &Context, width: u32, height: u32, verts: &[ColorVer
     cx.one_shot(|cb| unsafe {
         target.begin(cx, cb, [0.05, 0.05, 0.1, 1.0]);
         cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, pipe.pipeline);
-        let bytes: &[u8] = std::slice::from_raw_parts(view_proj.as_ptr() as *const u8, 64);
+        let bytes: &[u8] = bytemuck::cast_slice(view_proj);
         cx.device.cmd_push_constants(cb, pipe.layout, vk::ShaderStageFlags::VERTEX, 0, bytes);
         cx.device.cmd_bind_vertex_buffers(cb, 0, &[vb.buffer], &[0]);
         cx.device.cmd_draw(cb, verts.len() as u32, 1, 0, 0);

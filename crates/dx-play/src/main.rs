@@ -5,6 +5,9 @@
 //!
 //! Key bindings are the game's own (`dx_input`), with modern defaults when there is no `Input.ini` in the per-user
 //! configuration directory.
+// Every unsafe block (OS calls: the log, crash reports, the console, the window's Vulkan surface) says why it is
+// sound.
+#![warn(clippy::undocumented_unsafe_blocks)]
 
 // Windows release builds start without a console window (errors are shown in a message box; run from a console, the
 // output goes to that console)
@@ -581,6 +584,8 @@ fn run_window_vk(session: &mut Session, map: &str, max_frames: Option<u64>, wind
     let ext_ptrs: Vec<*const std::ffi::c_char> = ext_c.iter().map(|c| c.as_ptr()).collect();
     let mut renderer = session.make_vk_renderer(&ext_ptrs)?;
     println!("Vulkan device: {}", renderer.cx.device_name);
+    // SAFETY: the window and the renderer's instance are alive for the call, and the surface handle is plain data
+    // (zeroed is the null handle) that SDL fills in
     let surface = unsafe {
         let mut surf: sdl3::sys::vulkan::VkSurfaceKHR = std::mem::zeroed();
         use dx_vk::ash::vk::Handle;

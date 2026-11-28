@@ -40,7 +40,7 @@ pub struct WorldVertex {
 }
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Push {
     view_proj: [f32; 16],
     cam_pos: [f32; 4],
@@ -621,7 +621,7 @@ impl World {
                 }
                 push.misc[0] = b.masked as u32;
                 push.vis[3] = self.uv_scale_of(b.texture);
-                let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+                let bytes = bytemuck::bytes_of(&push);
                 cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
                 cx.device.cmd_draw_indexed(cb, count, 1, first, 0, 0);
             }
@@ -651,7 +651,7 @@ impl World {
                 }
                 push.misc[0] = b.masked as u32;
                 push.vis[3] = self.uv_scale_of(b.texture);
-                let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+                let bytes = bytemuck::bytes_of(&push);
                 cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
                 cx.device.cmd_draw_indexed(cb, count, 1, first, 0, 0);
             }
@@ -750,7 +750,7 @@ impl World {
                 }
                 push.misc[0] = d.masked as u32;
                 push.vis[3] = self.uv_scale_of(d.slot);
-                let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+                let bytes = bytemuck::bytes_of(&push);
                 cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
                 cx.device.cmd_draw_indexed(cb, count, 1, d.first, 0, 0);
                 k = j;
@@ -791,7 +791,7 @@ impl World {
                 }
                 push.misc[0] = d.masked as u32;
                 push.vis[3] = self.uv_scale_of(d.slot);
-                let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+                let bytes = bytemuck::bytes_of(&push);
                 cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
                 cx.device.cmd_draw_indexed(cb, d.count, 1, d.first, 0, 0);
             }
@@ -879,7 +879,7 @@ impl World {
                 cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layout, 1, &[*set], &[]);
             }
             cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layout, 2, &[self.fog_bind.get()], &[]);
-            let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+            let bytes = bytemuck::bytes_of(&push);
             cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
             for d in idxs.iter().filter_map(|&i| f.draws.get(i)).filter(|d| d.count > 0) {
                 cx.device.cmd_draw_indexed(cb, d.count, 1, d.first, 0, 0);
@@ -907,7 +907,7 @@ impl World {
                         cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layout, 1, &[*set], &[]);
                     }
                     cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layout, 2, &[self.fog_bind.get()], &[]);
-                    let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+                    let bytes = bytemuck::bytes_of(&push);
                     cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
                     for b in backdrops {
                         cx.device.cmd_draw_indexed(cb, b.index_count, 1, b.first_index, 0, 0);
@@ -934,7 +934,7 @@ impl World {
                 cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layout, 1, &[*set], &[]);
             }
             cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layout, 2, &[self.fog_bind.get()], &[]);
-            let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+            let bytes = bytemuck::bytes_of(&push);
             cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
             cx.device.cmd_draw_indexed(cb, count, 1, first, 0, 0);
         }
@@ -975,7 +975,7 @@ impl World {
                 cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[self.sets[self.frame_slot(b.texture)]], &[]);
                 push.misc[0] = b.masked as u32;
                 push.vis[3] = self.uv_scale_of(b.texture);
-                let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+                let bytes = bytemuck::bytes_of(&push);
                 cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
                 cx.device.cmd_draw_indexed(cb, b.index_count, 1, b.first_index, 0, 0);
             }
@@ -1010,7 +1010,7 @@ impl World {
                 cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layout, 1, &[*set], &[]);
             }
             cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layout, 2, &[self.fog_bind.get()], &[]);
-            let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+            let bytes = bytemuck::bytes_of(&push);
             cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
             cx.device.cmd_draw_indexed(cb, count, 1, first, 0, 0);
         }
@@ -1067,7 +1067,7 @@ impl World {
                 }
                 push.misc[0] = b.masked as u32;
                 push.vis[3] = self.uv_scale_of(b.texture);
-                let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+                let bytes = bytemuck::bytes_of(&push);
                 cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
                 cx.device.cmd_draw_indexed(cb, b.index_count, 1, b.first_index, 0, 0);
             }

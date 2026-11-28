@@ -1,6 +1,7 @@
 //! `deusex-modkit`: the mod kit of Deus Ex Aerugo. Finds the game's models and textures, shows them (animated, with
 //! the skins the game uses), exports them to files common tools open (glTF 2.0 and PNG) and turns an edited model back
 //! into a mesh mod for the `Mods` folder. It reads the game folder and never writes into it.
+#![forbid(unsafe_code)]
 
 mod catalog;
 mod font;

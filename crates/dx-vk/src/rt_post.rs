@@ -63,6 +63,7 @@ impl HostBuffer {
             self.0 = Some((b, crate::Mapped(p), cap));
         }
         let (_, p, _) = self.0.as_ref().unwrap();
+        // SAFETY: the mapped buffer holds `cap >= need >= size_of_val(data)` bytes (made again above when smaller)
         unsafe { std::ptr::copy_nonoverlapping(data.as_ptr() as *const u8, p.0, std::mem::size_of_val(data)) };
         Ok(())
     }
@@ -80,7 +81,7 @@ impl HostBuffer {
 
 /// The main view's camera as the screen passes read it (`rt_common.glsl`).
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Push {
     pub eye: [f32; 4],
     pub fwd: [f32; 4],
@@ -276,6 +277,7 @@ impl RtPost {
             *own = Some((b, crate::Mapped(p), cap));
         }
         let (_, p, _) = own.as_ref().unwrap();
+        // SAFETY: the mapped buffer holds `cap >= casters.len()` casters (made again above when smaller)
         unsafe { std::ptr::copy_nonoverlapping(casters.as_ptr(), p.0, casters.len()) };
         self.caster_count = casters.len() as u32;
         Ok(())
@@ -441,11 +443,11 @@ impl RtPost {
                     .subresource_range(vk::ImageSubresourceRange::default().aspect_mask(vk::ImageAspectFlags::COLOR).level_count(1).layer_count(1))];
                 cx.device.cmd_pipeline_barrier2(cb, &vk::DependencyInfo::default().image_memory_barriers(&to_read));
             };
-            let push_bytes = std::slice::from_raw_parts(push as *const Push as *const u8, std::mem::size_of::<Push>());
+            let push_bytes = bytemuck::bytes_of(push);
             pass(&images[2], (fw, fh), self.pipelines[3], self.layouts[3], sets[3], push_bytes);
             pass(&images[0], (w, h), self.pipelines[0], self.layouts[0], sets[0], push_bytes);
             let size = [w as f32, h as f32, 0.0, 0.0];
-            let size_bytes = std::slice::from_raw_parts(size.as_ptr() as *const u8, 16);
+            let size_bytes: &[u8] = bytemuck::cast_slice(&size);
             pass(&images[1], (w, h), self.pipelines[1], self.layouts[1], sets[1], size_bytes);
         }
         Ok(())
@@ -457,7 +459,7 @@ impl RtPost {
         unsafe {
             cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, self.pipelines[2]);
             cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layouts[2], 0, &[self.sets[self.slot][2]], &[]);
-            let bytes = std::slice::from_raw_parts(push as *const Push as *const u8, std::mem::size_of::<Push>());
+            let bytes = bytemuck::bytes_of(push);
             cx.device.cmd_push_constants(cb, self.layouts[2], vk::ShaderStageFlags::FRAGMENT, 0, bytes);
             cx.device.cmd_draw(cb, 3, 1, 0, 0);
         }

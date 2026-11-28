@@ -7,7 +7,7 @@ pub const POST_VERT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/post.vert
 pub const POST_FRAG: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/post.frag.spv"));
 
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct Push {
     gamma_exp: f32,
     crosshair: f32,
@@ -330,7 +330,7 @@ impl Presenter {
             let steps = if matches!(self.format, vk::Format::A2B10G10R10_UNORM_PACK32 | vk::Format::A2R10G10B10_UNORM_PACK32) { 1023.0 } else { 255.0 };
             let dither = if scene.format == crate::DEEP_COLOR_FORMAT { 1.0 / steps } else { 0.0 };
             let push = Push { gamma_exp, crosshair: crosshair as u32 as f32, size: [self.extent.width as f32, self.extent.height as f32], dither, _pad: [0.0; 3] };
-            let bytes = std::slice::from_raw_parts(&push as *const Push as *const u8, std::mem::size_of::<Push>());
+            let bytes = bytemuck::bytes_of(&push);
             cx.device.cmd_push_constants(cb, self.layout, vk::ShaderStageFlags::FRAGMENT, 0, bytes);
             cx.device.cmd_draw(cb, 3, 1, 0, 0);
             cx.device.cmd_end_rendering(cb);

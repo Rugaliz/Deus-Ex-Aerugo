@@ -5,6 +5,7 @@
 //! (`Button`/`Pulse`/`Toggle` set a byte variable, anything else is an exec function of the player), a held key adds
 //! `Speed * dt` to the axis of each `Axis` command every frame, a raw axis event (mouse) adds `delta * Speed * 0.01`,
 //! and at the end of the frame all accumulated axes are multiplied by `20 / dt`, so the player's script sees rates.
+#![forbid(unsafe_code)]
 
 mod bindings;
 mod keys;
