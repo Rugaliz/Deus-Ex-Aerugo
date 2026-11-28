@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Builds the Windows executable deusex.exe on Windows into .\dist (SDL3 compiled from source and linked in).
+  Builds the Windows executable deus_ex_aerugo.exe on Windows into .\dist (SDL3 compiled from source and linked in).
 
 .DESCRIPTION
   Requirements:
@@ -15,7 +15,7 @@
   .\scripts\build-windows.ps1 -Run "C:\Program Files (x86)\Steam\steamapps\common\Deus Ex"
 #>
 param(
-    # copy deusex.exe into this Deus Ex folder (the one with System\ and Maps\)
+    # copy deus_ex_aerugo.exe into this Deus Ex folder (the one with System\ and Maps\)
     [string]$Install,
     # copy it there and start it
     [string]$Run,
@@ -60,14 +60,14 @@ cargo build --locked --profile dist -p dx-play -p aerugo-modkit --features dx-pl
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
 New-Item -ItemType Directory -Force -Path dist | Out-Null
-Copy-Item -Force target\dist\dx-play.exe dist\deusex.exe
+Copy-Item -Force target\dist\deus_ex_aerugo.exe dist\deus_ex_aerugo.exe
 Copy-Item -Force target\dist\deusex-modkit.exe dist\deusex-modkit.exe
-$size = [math]::Round((Get-Item dist\deusex.exe).Length / 1MB, 1)
-Write-Host "== built: $root\dist\deusex.exe ($size MB)"
+$size = [math]::Round((Get-Item dist\deus_ex_aerugo.exe).Length / 1MB, 1)
+Write-Host "== built: $root\dist\deus_ex_aerugo.exe ($size MB)"
 
 if ($dir) {
-    Copy-Item -Force dist\deusex.exe (Join-Path $dir 'deusex.exe')
+    Copy-Item -Force dist\deus_ex_aerugo.exe (Join-Path $dir 'deus_ex_aerugo.exe')
     Copy-Item -Force dist\deusex-modkit.exe (Join-Path $dir 'deusex-modkit.exe')
-    Write-Host "== installed: $(Join-Path $dir 'deusex.exe')"
-    if ($Run) { Start-Process -FilePath (Join-Path $dir 'deusex.exe') -WorkingDirectory $dir }
+    Write-Host "== installed: $(Join-Path $dir 'deus_ex_aerugo.exe')"
+    if ($Run) { Start-Process -FilePath (Join-Path $dir 'deus_ex_aerugo.exe') -WorkingDirectory $dir }
 }

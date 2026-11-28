@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Builds the game executable `deusex` and the mod kit `deusex-modkit` (optimised) into ./dist and, on request, drops
+# Builds the game executable `deus_ex_aerugo` and the mod kit `deusex-modkit` (optimised) into ./dist and, on request, drops
 # them into your Deus Ex folder. Every run is a clean build: earlier build output (target/ and dist/) is removed first.
 #
-#   scripts/build.sh                      build only          -> dist/deusex
+#   scripts/build.sh                      build only          -> dist/deus_ex_aerugo
 #   scripts/build.sh --install "<dir>"    build and copy it into the Deus Ex folder (the one with System/ and Maps/)
 #   scripts/build.sh --run "<dir>"        build, then start it from that folder
 #   scripts/build.sh --test "<dir>"       build, then run the test suite against that folder first
 #
-# `deusex` needs only the original game data next to it. Run it from the game folder (no arguments: it opens on the main
-# menu), or from anywhere with the folder as an argument: `deusex "<dir>" [MapName]`. Settings and key bindings are kept
+# `deus_ex_aerugo` needs only the original game data next to it. Run it from the game folder (no arguments: it opens on the main
+# menu), or from anywhere with the folder as an argument: `deus_ex_aerugo "<dir>" [MapName]`. Settings and key bindings are kept
 # in ~/.config/deus-ex-aerugo (nothing is written into the game folder except the executable you ask to install).
 #
 # Build requirements (see README.md for the Arch and Ubuntu package lists): a Rust toolchain, a shader compiler
@@ -56,7 +56,7 @@ fi
 
 echo "== cleaning earlier build output"
 cargo clean
-rm -f dist/deusex dist/deusex-modkit
+rm -f dist/deus_ex_aerugo dist/deusex-modkit
 
 if [ "$mode" = test ]; then
     echo "== tests (against $dir)"
@@ -67,16 +67,16 @@ echo "== building (dist profile: optimised, no debug info)"
 cargo build --locked --profile dist -p dx-play -p aerugo-modkit "${features[@]}"
 
 mkdir -p dist
-cp -f target/dist/dx-play dist/deusex
+cp -f target/dist/deus_ex_aerugo dist/deus_ex_aerugo
 cp -f target/dist/deusex-modkit dist/deusex-modkit
-echo "== built: $root/dist/deusex ($(du -h dist/deusex | cut -f1)), $root/dist/deusex-modkit ($(du -h dist/deusex-modkit | cut -f1))"
+echo "== built: $root/dist/deus_ex_aerugo ($(du -h dist/deus_ex_aerugo | cut -f1)), $root/dist/deusex-modkit ($(du -h dist/deusex-modkit | cut -f1))"
 
 case "$mode" in
     install)
-        cp -f dist/deusex "$dir/deusex"
+        cp -f dist/deus_ex_aerugo "$dir/deus_ex_aerugo"
         cp -f dist/deusex-modkit "$dir/deusex-modkit"
-        echo "== installed: $dir/deusex   (run it from that folder: ./deusex)" ;;
+        echo "== installed: $dir/deus_ex_aerugo   (run it from that folder: ./deus_ex_aerugo)" ;;
     run)
         echo "== starting from $dir"
-        cd "$dir" && exec "$root/dist/deusex" ;;
+        cd "$dir" && exec "$root/dist/deus_ex_aerugo" ;;
 esac

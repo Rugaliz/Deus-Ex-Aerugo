@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds the Windows executable `deusex.exe` on Linux (cross-compiled with MinGW-w64) into ./dist.
+# Builds the Windows executable `deus_ex_aerugo.exe` on Linux (cross-compiled with MinGW-w64) into ./dist.
 # SDL3 is compiled from source and linked in, so the .exe needs nothing next to it but the game data.
 #
-#   scripts/build-windows.sh                    build only   -> dist/deusex.exe
+#   scripts/build-windows.sh                    build only   -> dist/deus_ex_aerugo.exe
 #   scripts/build-windows.sh --install "<dir>"  build and copy it into a Deus Ex folder (the one with System/ and Maps/)
 #
 # Requirements: rustup (the script adds the x86_64-pc-windows-gnu target), the MinGW-w64 GCC cross compiler
@@ -42,11 +42,11 @@ echo "== building for Windows ($target)"
 cargo build --locked --profile dist -p dx-play -p aerugo-modkit --features dx-play/static-sdl,aerugo-modkit/static-sdl --target "$target"
 
 mkdir -p dist
-cp -f "target/$target/dist/dx-play.exe" dist/deusex.exe
+cp -f "target/$target/dist/deus_ex_aerugo.exe" dist/deus_ex_aerugo.exe
 cp -f "target/$target/dist/deusex-modkit.exe" dist/deusex-modkit.exe
-echo "== built: $root/dist/deusex.exe ($(du -h dist/deusex.exe | cut -f1))"
+echo "== built: $root/dist/deus_ex_aerugo.exe ($(du -h dist/deus_ex_aerugo.exe | cut -f1))"
 if [ -n "$dir" ]; then
-    cp -f dist/deusex.exe "$dir/deusex.exe"
+    cp -f dist/deus_ex_aerugo.exe "$dir/deus_ex_aerugo.exe"
     cp -f dist/deusex-modkit.exe "$dir/deusex-modkit.exe"
-    echo "== installed: $dir/deusex.exe"
+    echo "== installed: $dir/deus_ex_aerugo.exe"
 fi

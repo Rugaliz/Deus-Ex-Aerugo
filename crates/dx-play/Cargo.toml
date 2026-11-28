@@ -5,6 +5,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+# The game executable is called `deus_ex_aerugo` (`deus_ex_aerugo.exe` on Windows); the crate keeps its name.
+[[bin]]
+name = "deus_ex_aerugo"
+path = "src/main.rs"
+
 [dependencies]
 ue-math = { path = "../ue-math" }
 dx-vis = { path = "../dx-vis" }

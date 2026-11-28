@@ -1,4 +1,4 @@
-//! The game: `deusex [<game-dir>] [<Map>] [--windowed] [--size WxH]`, started on the logo and the main menu without a
+//! The game: `deus_ex_aerugo [<game-dir>] [<Map>] [--windowed] [--size WxH]`, started on the logo and the main menu without a
 //! map. Development options: `--headless [--frames N] [--shot out.png] [--forward]` (no window: N frames, optionally
 //! walking forward, and a screenshot), `--bench` (frame timing), `--import-save <file.dxs>`; `--frames N` also ends a
 //! windowed run after N frames (smoke tests with `SDL_VIDEODRIVER=dummy`).
@@ -305,7 +305,7 @@ fn main() {
         std::fs::write(&path, dx_play::dx_input::DEFAULT_INI).expect("write the bindings");
         return println!("wrote {}", path.display());
     }
-    // `deusex [<game-dir>] [<Map>]`: dropped into the game folder it needs no arguments (it starts on the menu map `DX`)
+    // `deus_ex_aerugo [<game-dir>] [<Map>]`: dropped into the game folder it needs no arguments (it starts on the menu map `DX`)
     let is_game = |p: &str| Path::new(p).join("System").is_dir();
     let first = args.get(1).filter(|a| !a.starts_with('-'));
     // without a folder argument: the working directory, else the folder the executable is in (started from a shortcut)
@@ -319,7 +319,7 @@ fn main() {
         None => (here(), "DX".to_string()),
     };
     if !is_game(&game) {
-        fatal("usage: deusex [<game-dir>] [<Map>] [--headless] [--frames N] [--shot out.png] [--soft] [--import-save <file.dxs>]\nrun it inside the Deus Ex folder (the one with System/ and Maps/) or pass that folder", 2);
+        fatal("usage: deus_ex_aerugo [<game-dir>] [<Map>] [--headless] [--frames N] [--shot out.png] [--soft] [--import-save <file.dxs>]\nrun it inside the Deus Ex folder (the one with System/ and Maps/) or pass that folder", 2);
     }
     let (game, map) = (&game, &map);
     let flag = |f: &str| args.iter().any(|a| a == f);

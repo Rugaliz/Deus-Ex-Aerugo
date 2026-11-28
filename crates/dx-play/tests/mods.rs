@@ -65,7 +65,7 @@ fn a_zip_mod_adds_a_map_and_replaces_a_texture() {
 
 /// For a human to look at: a stand-in game folder whose mod replaces every texture of the core texture packages with
 /// a 4x bigger copy that has a dark line on every original texel border (`DX_MODS_OUT`, default under the temp dir).
-/// Render it with `dx-play <that folder> 00_Training --headless --shot ...`: the picture is the game's, with a fine
+/// Render it with `deus_ex_aerugo <that folder> 00_Training --headless --shot ...`: the picture is the game's, with a fine
 /// grid on every replaced wall, aligned to the original texels.
 #[test]
 #[ignore]

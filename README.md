@@ -105,8 +105,8 @@ Then:
    the `.zip` for Windows, the `.tar.gz` for Linux.
 2. Open your Deus Ex folder, the one that contains `System` and `Maps`. On Steam: right-click Deus Ex in your library,
    then *Manage* → *Browse local files*. On GOG Galaxy: *More* → *Manage installation* → *Show folder*.
-3. Unpack the download and copy **`deusex.exe`** (Windows) or **`deusex`** (Linux) into that folder.
-4. Double-click it to play (on Linux you can also run `./deusex` in that folder). Windows may warn that the program is
+3. Unpack the download and copy **`deus_ex_aerugo.exe`** (Windows) or **`deus_ex_aerugo`** (Linux) into that folder.
+4. Double-click it to play (on Linux you can also run `./deus_ex_aerugo` in that folder). Windows may warn that the program is
    from an unknown publisher (it is not code-signed): choose *More info* → *Run anyway*.
 
 Your settings and saves are kept in `%APPDATA%\deus-ex-aerugo` (Windows) or `~/.config/deus-ex-aerugo` (Linux). To
@@ -114,8 +114,8 @@ uninstall, delete the file you copied, and that folder if you want your saves go
 `deusex.log` (your graphics card, driver, the levels visited and any errors) and `deusex.previous.log` (the run
 before): please attach them to bug reports. After a crash, attach `deusex.previous.log` if you started the game again.
 
-Extras, from a command prompt in the game folder: `deusex --windowed` plays in a window, `deusex --size 1920x1080`
-sets its size, and `deusex --import-save "Save/Save0001/<map>.dxs"` continues a game saved by the original.
+Extras, from a command prompt in the game folder: `deus_ex_aerugo --windowed` plays in a window, `deus_ex_aerugo --size 1920x1080`
+sets its size, and `deus_ex_aerugo --import-save "Save/Save0001/<map>.dxs"` continues a game saved by the original.
 
 ## Mods
 
@@ -127,7 +127,7 @@ change the order). To switch a mod off without deleting it, start its name with 
   game's file of the same name, or add new ones. Settings a mod needs can come as its own `DeusEx.ini` or `User.ini`,
   which go on top of the game's.
 - **Your own textures:** a PNG of any size, placed at `Textures/<Package>/<Group>/<Name>.png` inside the mod, replaces
-  that texture. To get every texture of the game already named that way, run `deusex --export-textures <folder>` in
+  that texture. To get every texture of the game already named that way, run `deus_ex_aerugo --export-textures <folder>` in
   the game folder, edit or upscale what you like, and put the result in `Mods`.
 - **Your own models:** a model edited with the mod kit (below), placed at `Meshes/<Package>/<Name>.aemesh` inside the
   mod, replaces that model's shape (for example `Meshes/DeusExItems/GEPGun.aemesh` for the GEP gun in your hands). The
@@ -140,7 +140,7 @@ change the game's scripts should work too, but have not been tested yet.
 
 ### The mod kit
 
-**`deusex-modkit`** (`deusex-modkit.exe` on Windows; it comes with Aerugo, put it next to `deusex`) shows, exports and
+**`deusex-modkit`** (`deusex-modkit.exe` on Windows; it comes with Aerugo, put it next to `deus_ex_aerugo`) shows, exports and
 re-imports the game's models and textures. It reads your game folder and never writes into it.
 
 - **`deusex-modkit`** opens the viewer: type in the search box and click a model (M) or texture (T) in the list (or
@@ -236,7 +236,7 @@ relies on is ported from the original program and checked against it.
 | `dx-vk` | The Vulkan renderer |
 | `dx-audio` | Sound decoding, the positional mixer, tracker music and the output device |
 | `dx-input` | Key bindings, aliases and input processing |
-| `dx-play` | The game executable |
+| `dx-play` | The game executable, `deus_ex_aerugo` |
 | `aerugo-modkit` | `deusex-modkit`: shows and exports the game's models and textures, turns edited models into mods |
 
 `aerugo/` holds the engine's own small UnrealScript package (the extra settings menus), built into the executable.

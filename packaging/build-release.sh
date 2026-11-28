@@ -15,8 +15,8 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 
 mkdir -p "$stage/linux/$name" "$stage/windows/$name"
-cp "$tdir/x86_64-unknown-linux-gnu/dist/dx-play" "$stage/linux/$name/deusex"
-cp "$tdir/x86_64-pc-windows-gnu/dist/dx-play.exe" "$stage/windows/$name/deusex.exe"
+cp "$tdir/x86_64-unknown-linux-gnu/dist/deus_ex_aerugo" "$stage/linux/$name/deus_ex_aerugo"
+cp "$tdir/x86_64-pc-windows-gnu/dist/deus_ex_aerugo.exe" "$stage/windows/$name/deus_ex_aerugo.exe"
 cp "$tdir/x86_64-unknown-linux-gnu/dist/deusex-modkit" "$stage/linux/$name/deusex-modkit"
 cp "$tdir/x86_64-pc-windows-gnu/dist/deusex-modkit.exe" "$stage/windows/$name/deusex-modkit.exe"
 for d in linux windows; do cp README.md LICENSE "$stage/$d/$name/"; done
