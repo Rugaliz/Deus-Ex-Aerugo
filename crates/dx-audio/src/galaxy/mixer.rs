@@ -6,6 +6,7 @@ use super::song::{Instrument, Pcm};
 use super::tables::{pan_table, pitch_table, WAVES};
 use std::sync::Arc;
 
+/// Voices of the mixer (music and effects share them).
 pub const VOICES: usize = 256;
 /// Frames per mix chunk.
 pub const CHUNK: usize = 512;
@@ -261,11 +262,17 @@ pub struct Buses {
     pub block: Vec<[f32; 2]>,
 }
 
+/// Index of the music's dry bus in `Buses`.
 pub const MUSIC_DRY: usize = 0;
+/// The effects' dry bus.
 pub const FX_DRY: usize = 1;
+/// The music's reverb send.
 pub const MUSIC_REV: usize = 2;
+/// The effects' reverb send.
 pub const FX_REV: usize = 3;
+/// The music's chorus send.
 pub const MUSIC_CHO: usize = 4;
+/// The effects' chorus send.
 pub const FX_CHO: usize = 5;
 
 impl Buses {
@@ -486,7 +493,9 @@ impl MixState {
     fn fades(&mut self) {
         fn fade_i8(c: &mut u8, g: u8, s: &mut i8) {
             let (ci, gi) = (*c as i8 as i32, g as i8 as i32);
-            fade(ci, gi, s).map(|v| *c = v as u8);
+            if let Some(v) = fade(ci, gi, s) {
+                *c = v as u8;
+            }
         }
         fn fade(c: i32, g: i32, s: &mut i8) -> Option<i32> {
             let d = g - c;
@@ -701,13 +710,7 @@ impl MixState {
             v.pan = pan;
             v.pan_target = pan;
             v.step = step;
-            let p = if linear {
-                0x3c00
-            } else if freq != 0 {
-                ((6848u32 * 8363) / freq) as u16
-            } else {
-                0
-            };
+            let p = if linear { 0x3c00 } else { (6848u32 * 8363).checked_div(freq).unwrap_or(0) as u16 };
             v.pitch = p;
             v.pitch_base = p;
             v.vib_phase = 0;

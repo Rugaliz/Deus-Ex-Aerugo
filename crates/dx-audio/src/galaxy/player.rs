@@ -276,10 +276,8 @@ impl Player {
         }
         if mode & 1 == 0 {
             ((120 - k) * 256) as u32
-        } else if c5 != 0 {
-            (AMIGA_PERIODS[k as usize] as u32).wrapping_mul(8363) / c5
         } else {
-            0
+            (AMIGA_PERIODS[k as usize] as u32).wrapping_mul(8363).checked_div(c5).unwrap_or(0)
         }
     }
 
@@ -595,7 +593,7 @@ impl Player {
                 v.pan_target = v.pan;
             }
             9 => {
-                if y != 0 && t % y as u16 == 0 {
+                if y != 0 && t.is_multiple_of(y as u16) {
                     let v = &mut mix.voices[vi];
                     v.pos = v.start;
                     v.frac = 0;

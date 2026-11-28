@@ -107,6 +107,8 @@ impl Reverb {
             for k in 0..3 {
                 let mut out = [0.0f32; 2];
                 let mut delayed = [0.0f32; 2];
+                // not a slice copy: each channel reads its own tap
+                #[allow(clippy::manual_memcpy)]
                 for ch in 0..2 {
                     let i = 2 * k + ch;
                     delayed[ch] = self.lines[k][(w as i64 + self.taps[i] as i64) as usize & (LINE - 1)][ch];
@@ -123,8 +125,8 @@ impl Reverb {
                 x = out;
             }
             self.y = x;
-            dry[f][0] = x[0] * self.g + dry[f][0];
-            dry[f][1] = x[1] * self.g + dry[f][1];
+            dry[f][0] += x[0] * self.g;
+            dry[f][1] += x[1] * self.g;
             self.w = (self.w + 1) & (LINE as u32 - 1);
         }
     }

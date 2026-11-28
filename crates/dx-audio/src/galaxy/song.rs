@@ -326,7 +326,7 @@ pub fn load(data: &[u8]) -> Result<Song, LoadError> {
                     }
                 }
                 // the volume envelope's sustain node is IT's SLB, the pitch and pan envelopes' is SLE
-                rec.volume_env = envelope(&ib[0x130..], ib[0x130], 4, |y| level9(y));
+                rec.volume_env = envelope(&ib[0x130..], ib[0x130], 4, level9);
                 // the pitch envelope's sustain bit comes from the pan envelope's flags
                 rec.pitch_env = envelope(&ib[0x1D4..], ib[0x182], 5, |y| ((y as i8 as i32) << 7) as u16);
                 rec.pan_env = envelope(&ib[0x182..], ib[0x182], 5, |y| {
@@ -516,7 +516,7 @@ fn read_sample(slot: &mut Slot, s: &mut Stream) -> Result<(), LoadError> {
         }
     } else {
         for k in 0..31 {
-            let v = if le >= 1 + k { pcm.get(le - 1 - k) } else { 0 };
+            let v = if le > k { pcm.get(le - 1 - k) } else { 0 };
             pcm.set(le + k, v);
         }
     }

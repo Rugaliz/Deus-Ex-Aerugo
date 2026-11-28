@@ -21,6 +21,7 @@ pub const SILENT: char = 'X';
 /// Single-precision 2*pi as the driver stores it.
 const TAU_F32: f32 = 6.283_185_5;
 
+/// The driver's lip-sync analysis (see the module documentation), with its static buffers.
 pub struct PhonemeDetector {
     /// The driver's static analysis buffers: real and imaginary parts. The real part keeps its old contents between
     /// calls where the 8-bit path does not overwrite it.
@@ -134,7 +135,7 @@ impl PhonemeDetector {
                     let ti = ar0 as f64 * im[k] as f64 + ai0 * re[k] as f64;
                     re[k] = re[j] - tr;
                     im[k] = (im[j] as f64 - ti) as f32;
-                    re[j] = tr + re[j];
+                    re[j] += tr;
                     im[j] = (ti + im[j] as f64) as f32;
                     ai2 = ai1_s;
                     ar2 = ar1;

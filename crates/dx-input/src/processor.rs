@@ -19,6 +19,8 @@ pub struct FrameOut {
     pub execs: Vec<String>,
 }
 
+/// The input state between frames: which keys are held, the stick deflections, and the buttons, axes and exec
+/// commands that the bindings produced since the last frame.
 pub struct InputProcessor {
     pub bindings: Bindings,
     held: [bool; 256],

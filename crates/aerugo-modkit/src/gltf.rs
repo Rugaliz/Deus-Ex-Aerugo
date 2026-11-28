@@ -691,8 +691,11 @@ mod tests {
         assert_eq!(base64("aGVsbG8=").unwrap(), b"hello");
     }
 
+    /// A triangle's corners (positions in every frame, uv), its texture slot and its flags.
+    type Triangle = (Vec<(Vec<[i32; 3]>, [u8; 2])>, u8, u32);
+
     /// Triangles as (corner positions in every frame, uv) sets, rotated to a canonical first corner (vertex order free).
-    fn canonical(g: &Geometry) -> Vec<(Vec<(Vec<[i32; 3]>, [u8; 2])>, u8, u32)> {
+    fn canonical(g: &Geometry) -> Vec<Triangle> {
         let mut v: Vec<_> = g
             .tris
             .iter()

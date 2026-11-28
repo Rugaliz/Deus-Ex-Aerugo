@@ -31,7 +31,10 @@ pub struct VoiceData {
     pub sflags: u16,
 }
 
+/// The sound output: Galaxy's engine with the loaded song, the frames it rendered that the device has not played
+/// yet, and the volumes.
 pub struct Mixer {
+    /// Output rate in frames per second.
     pub rate: u32,
     /// Galaxy's mixer with its effect voices and the loaded song.
     galaxy: Engine,
@@ -221,12 +224,6 @@ impl Mixer {
     pub fn music_level(&self) -> u8 {
         let v = self.music_volume.clamp(0.0, 1.0) as f64;
         (self.music_fade.max(0.0) as f64 * v * 127.0) as i32 as u8
-    }
-
-    /// The music's gain as a fraction (tests, statistics): the level squared, as the mixer applies it.
-    pub fn music_gain(&self) -> f32 {
-        let l = self.music_level() as f32;
-        l * l * 2.0 / 32768.0
     }
 
     /// Galaxy's current order (`10698201`; 255 when no song has started), which `Update` reports as the player's

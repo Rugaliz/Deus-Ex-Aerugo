@@ -182,9 +182,12 @@ fn info(game: &Path, args: &mut Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
+/// `slot_pictures`' answer: each slot's picture and texture path, and where the skin set comes from.
+pub type SlotPictures = (Vec<Option<Rc<Picture>>>, Vec<Option<String>>, Option<String>);
+
 /// The pictures of every slot of `m` under skin set `skin` (an index into `Catalog::skins_for`; `None` for the mesh's
 /// own textures).
-pub fn slot_pictures(cat: &mut Catalog, m: &LoadedMesh, skin: Option<usize>) -> (Vec<Option<Rc<Picture>>>, Vec<Option<String>>, Option<String>) {
+pub fn slot_pictures(cat: &mut Catalog, m: &LoadedMesh, skin: Option<usize>) -> SlotPictures {
     let sets = cat.skins_for(&m.path);
     let set = skin.and_then(|k| sets.get(k));
     let n = m.slots.len().max(m.lod.materials.iter().map(|x| x[1] as usize + 1).max().unwrap_or(0)).max(1);
@@ -391,7 +394,7 @@ pub fn write_obj(m: &LoadedMesh, fa: usize, pos: &[render::V3], pics: &[Option<R
         }
     }
     std::fs::create_dir_all(&dir).ok();
-    std::fs::write(&out, obj).map_err(|e| format!("{}: {e}", out.display()))?;
+    std::fs::write(out, obj).map_err(|e| format!("{}: {e}", out.display()))?;
     std::fs::write(dir.join(format!("{stem}.mtl")), mtl).map_err(|e| e.to_string())?;
     Ok(())
 }

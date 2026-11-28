@@ -1,6 +1,7 @@
 //! Key codes and names of the engine's input enum (`EInputKey`; the numbers are the codes, the names are what
 //! `.ini` binding lines use). Generated from the enum order; entries without a name are omitted.
 
+/// Every named key: its code and the name binding lines use.
 pub const KEYS: &[(u8, &str)] = &[
     (0x00, "None"),
     (0x01, "LeftMouse"),

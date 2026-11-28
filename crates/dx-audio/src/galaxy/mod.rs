@@ -60,7 +60,8 @@ impl Engine {
 
 impl Engine {
     /// Mixes `frames` frames in chunks of `chunk` (at most 512) and appends the raw music dry bus (f32 L R) to `out`:
-    /// the comparison format of the Galaxy oracle (tools/galaxy-oracle).
+    /// the comparison format of the Galaxy oracle (tools/galaxy-oracle; its driver is deusex_shin's
+    /// `dx-audio/examples/render_music.rs`).
     pub fn render_music_bus(&mut self, frames: usize, chunk: usize, out: &mut Vec<f32>) {
         let mut left = frames;
         while left > 0 {
@@ -77,9 +78,4 @@ impl Engine {
             left -= got;
         }
     }
-}
-
-/// The output's sum of the two buses: `sat(music + fx)` per value.
-pub fn add_saturating(a: i16, b: i16) -> i16 {
-    a.saturating_add(b)
 }
