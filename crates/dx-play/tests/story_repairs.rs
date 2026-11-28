@@ -492,3 +492,42 @@ fn aggressive_defense_leaves_darts_and_knives_alone() {
     let got = s.vm.call_by_name(aug, "FindNearestProjectile", vec![]).unwrap();
     assert_ne!(got, Value::Obj(dart), "never the dart");
 }
+
+/// The new game screen: the pistol starts trained for nothing, and downgrading it refunded a trained level's price (the
+/// "pistol downgrade trick"). It cannot go below trained there (button greyed, downgrade does nothing); a level bought on
+/// the screen can still be taken back.
+#[test]
+fn the_pistol_cannot_be_downgraded_for_free_points() {
+    let Some(g) = std::env::var_os("DEUSEX_DIR").map(PathBuf::from) else { return };
+    let mut s = Session::open(&g, "DX").unwrap();
+    for _ in 0..5 {
+        s.step_bound(DT);
+    }
+    let p = s.player;
+    let root = s.vm.ui_root(p);
+    let class_ref = s.vm.reg.obj_id("DeusEx.MenuScreenNewGame").0;
+    let screen = match s.vm.call_by_name(root, "InvokeMenuScreen", vec![Value::Obj(class_ref), Value::Bool(false)]).unwrap() { Value::Obj(o) => o, v => panic!("{v:?}") };
+    assert_ne!(screen, 0);
+    for _ in 0..3 {
+        s.step_bound(DT);
+    }
+    let pc = s.vm.reg.class_by_name("SkillWeaponPistol").unwrap();
+    let pistol = (0..32u32).filter_map(|i| match s.vm.get_prop(screen, "localSkills", i) { Ok(Value::Obj(o)) if o != 0 => Some(o), _ => None }).find(|&k| s.vm.class_of(k) == Some(pc)).expect("the screen's pistol skill");
+    let level = |s: &Session| s.vm.get_prop(pistol, "CurrentLevel", 0).ok().and_then(|v| v.as_i32()).unwrap();
+    let points = |s: &Session| s.vm.get_prop(p, "SkillPointsAvail", 0).ok().and_then(|v| v.as_i32()).unwrap();
+    assert_eq!(level(&s), 1, "trained to start with");
+    s.vm.set_prop(screen, "selectedSkill", 0, Value::Obj(pistol)).unwrap();
+    s.vm.call_by_name(screen, "EnableButtons", vec![]).unwrap();
+    let button = match s.vm.get_prop(screen, "btnDowngrade", 0) { Ok(Value::Obj(o)) => o, _ => 0 };
+    assert_eq!(s.vm.call_by_name(button, "IsSensitive", vec![Value::Bool(false)]).ok(), Some(Value::Bool(false)), "downgrade greyed");
+    let before = points(&s);
+    s.vm.call_by_name(screen, "DowngradeSkill", vec![]).unwrap();
+    assert_eq!((level(&s), points(&s)), (1, before), "no free points");
+    // a level bought here can be taken back
+    s.vm.call_by_name(screen, "UpgradeSkill", vec![]).unwrap();
+    assert_eq!(level(&s), 2);
+    let spent = points(&s);
+    s.vm.call_by_name(screen, "DowngradeSkill", vec![]).unwrap();
+    assert_eq!(level(&s), 1);
+    assert_eq!(points(&s), before, "refunded what was spent ({spent} -> {before})");
+}

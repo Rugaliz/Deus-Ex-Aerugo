@@ -89,6 +89,9 @@ original game really does it:
   forward, into their face (the TNT crate and Gunther). It is set down.
 - **Aggressive Defense destroyed darts, knives and fire.** It is described as detonating missiles and grenades, and
   the game marks every other projectile to be left alone, but single player ignored that mark. It leaves them alone.
+- **Free skill points from the pistol.** On the new game screen the pistol starts trained for nothing, but downgrading
+  it refunded a trained level's price. It cannot go below trained there; a level bought on the screen can still be
+  taken back.
 
 ## How to install
 

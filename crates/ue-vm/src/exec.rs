@@ -1258,6 +1258,11 @@ impl Vm {
             // but `FindNearestProjectile` honours the flag only in multiplayer: in single player it blew up darts,
             // knives and fire. Repair 11 finds the nearest again with the flag honoured.
             ("DeusEx", "AugDefense.FindNearestProjectile") => 11,
+            // The new game screen: the pistol skill starts trained for nothing (`SkillWeaponPistol.PreBeginPlay`), but
+            // downgrading it refunds a trained level's price (the "pistol downgrade trick": free skill points). A skill
+            // cannot go below the level it starts at there: the button is greyed and the downgrade does nothing.
+            ("DeusEx", "MenuScreenNewGame.DowngradeSkill") => 12,
+            ("DeusEx", "MenuScreenNewGame.EnableButtons") => 13,
             _ => 0,
         }
     }
@@ -1305,6 +1310,13 @@ impl Vm {
     fn set_flag(&mut self, flags: u32, name: &str, value: bool, expiration: i32) {
         let n = self.reg.names.intern(name);
         let _ = self.call_by_name(flags, "SetBool", vec![Value::Name(n), Value::Bool(value), Value::Void, Value::Int(expiration)]);
+    }
+
+    /// Is a skill at (or below) the level a new character starts it at? The pistol starts trained in a standalone game
+    /// (`SkillWeaponPistol.PreBeginPlay`), the others untrained.
+    fn skill_at_start_level(&mut self, skill: u32) -> bool {
+        let start = if self.is_class(skill, "SkillWeaponPistol") { 1 } else { 0 };
+        self.ip(skill, "CurrentLevel") <= start
     }
 
     /// `DeusExPlayer.UsingChargedPickup`: an item of exactly class `class` in the inventory, active.
@@ -1359,6 +1371,23 @@ impl Vm {
 
     /// The part of a repair that runs after the repaired function (see `port_repair`).
     fn port_repair_after(&mut self, repair: u8, this: u32, args: &mut [Value], ret: &mut Value) {
+        if repair == 12 {
+            let skill = std::mem::take(&mut self.repair_skill);
+            if skill != 0 {
+                let _ = self.set_prop(this, "selectedSkill", 0, Value::Obj(skill));
+            }
+            return;
+        }
+        if repair == 13 {
+            let skill = self.op(this, "selectedSkill");
+            if skill != 0 && self.skill_at_start_level(skill) {
+                let button = self.op(this, "btnDowngrade");
+                if button != 0 {
+                    let _ = self.call_by_name(button, "EnableWindow", vec![Value::Bool(false)]);
+                }
+            }
+            return;
+        }
         if repair == 11 {
             let Some(proj_class) = self.reg.class_by_name("DeusExProjectile") else { return };
             let player = self.op(this, "Player");
@@ -1441,6 +1470,15 @@ impl Vm {
     }
 
     fn port_repair(&mut self, repair: u8, this: u32, args: &[Value]) {
+        if repair == 12 {
+            self.repair_skill = 0;
+            let skill = self.op(this, "selectedSkill");
+            if skill != 0 && self.skill_at_start_level(skill) {
+                self.repair_skill = skill;
+                let _ = self.set_prop(this, "selectedSkill", 0, Value::Obj(0));
+            }
+            return;
+        }
         if repair == 10 {
             self.repair_deco = 0;
             if matches!(self.state_name(this), Some("Conversation")) {
