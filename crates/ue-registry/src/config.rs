@@ -101,18 +101,6 @@ impl Registry {
     /// Applies the configuration and the localised text of class `c` (and the properties it inherits) to `inst`.
     /// The values found for a class are looked up once and cached.
     pub(crate) fn apply_config_and_text(&mut self, inst: &mut Instance, c: ClassId) {
-        if let Some(rt) = self.runtime_defaults.get(&c).cloned() {
-            // applied after the configuration below, so first make sure that has been applied
-            self.apply_config_values(inst, c);
-            for (name, text) in rt {
-                self.apply_default_text(inst, c, &name, &text);
-            }
-            return;
-        }
-        self.apply_config_values(inst, c);
-    }
-
-    fn apply_config_values(&mut self, inst: &mut Instance, c: ClassId) {
         if self.config.is_none() {
             return;
         }
@@ -125,32 +113,6 @@ impl Registry {
             // a bad value in a user's ini must not stop the game: the default stays
             let _ = self.import_text(inst, &p, off, &v);
         }
-    }
-
-    /// Changes the default of `prop` (`Name` or `Name[i]`) for class `c` and the classes derived from it, from text.
-    pub fn set_default_text(&mut self, c: ClassId, prop: &str, text: &str) -> std::result::Result<(), String> {
-        // validate against a fresh instance first
-        let mut probe = self.instantiate(c).map_err(|e| e.to_string())?;
-        if !self.apply_default_text(&mut probe, c, prop, text) {
-            return Err(format!("cannot set {prop} to {text}"));
-        }
-        let list = self.runtime_defaults.entry(c).or_default();
-        list.retain(|(n, _)| !n.eq_ignore_ascii_case(prop));
-        list.push((prop.to_string(), text.to_string()));
-        Ok(())
-    }
-
-    /// Imports `text` into the property named `prop` (`Name` or `Name[i]`) of `inst`, seen from class `c`.
-    pub fn apply_default_text(&mut self, inst: &mut Instance, c: ClassId, prop: &str, text: &str) -> bool {
-        let (base, idx) = match prop.split_once('[') {
-            Some((b, i)) => (b.to_string(), i.trim_end_matches(']').parse::<u32>().unwrap_or(0)),
-            None => (prop.to_string(), 0),
-        };
-        let Some(p) = self.all_props(c).into_iter().find(|p| self.names.str(p.name).eq_ignore_ascii_case(&base)).cloned() else { return false };
-        if idx >= p.dim.max(1) {
-            return false;
-        }
-        self.import_text(inst, &p, p.offset + idx * p.elem_size, text).is_ok()
     }
 
     /// Applies the localised text of class `c` (its properties and those it inherits) to `inst` (`LoadLocalized`).

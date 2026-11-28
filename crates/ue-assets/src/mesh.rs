@@ -297,31 +297,6 @@ impl LodMesh {
         self.wedges[wedge].vertex as usize + self.special_verts()
     }
 
-    /// Position of vertex `j` of one animation frame (as `frame_positions` gives it), e.g. a special vertex.
-    pub fn frame_vertex(&self, frame: usize, j: usize) -> Vec3 {
-        let m = &self.mesh;
-        let n = m.frame_verts.max(0) as usize;
-        let stride = if self.remap_anim_verts.is_empty() { n } else { self.old_frame_verts.max(0) as usize };
-        let frame = frame.min((m.anim_frames.max(1) - 1) as usize);
-        let src = if self.remap_anim_verts.is_empty() { j } else { self.remap_anim_verts.get(j).copied().unwrap_or(0) as usize };
-        let Some(&packed) = m.verts.get(frame * stride + src) else { return [0.0; 3] };
-        let raw = unpack_vertex(packed);
-        let p: Vec3 = std::array::from_fn(|k| (raw[k] as f32 - m.origin[k]) * m.scale[k]);
-        if m.rot_origin == [0, 0, 0] {
-            return p;
-        }
-        let ang = |u: i32| (u & 0xFFFF) as f32 * std::f32::consts::TAU / 65536.0;
-        let (sp, cp) = ang(m.rot_origin[0]).sin_cos();
-        let (sy, cy) = ang(m.rot_origin[1]).sin_cos();
-        let (sr, cr) = ang(m.rot_origin[2]).sin_cos();
-        let axes = [
-            [cp * cy, cp * sy, sp],
-            [sr * sp * cy - cr * sy, sr * sp * sy + cr * cy, -sr * cp],
-            [-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp],
-        ];
-        std::array::from_fn(|k| p[0] * axes[0][k] + p[1] * axes[1][k] + p[2] * axes[2][k])
-    }
-
     /// Positions of the `frame_verts` vertices of one animation frame, in mesh units: `(raw - origin) * scale`, then turned
     /// by `RotOrigin` (first-person weapons are modelled along +Y and turned to +X this way; it is zero for most meshes).
     /// (Whether the origin is subtracted before scaling is checked visually, see the spec.)

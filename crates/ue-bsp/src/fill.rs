@@ -550,7 +550,7 @@ fn new_lightmap(m: &mut Model, surf: &ue_assets::model::BspSurf, points: &[[f32;
     let pan_u = lo_u - ((w - 1) as f64 * scale.0 - (hi_u - lo_u)) / 2.0;
     let pan_v = lo_v - ((h - 1) as f64 * scale.1 - (hi_v - lo_v)) / 2.0;
     let data_offset = m.light_bits.len() as i32;
-    let per_light = (w as usize + 7) / 8 * h as usize;
+    let per_light = (w as usize).div_ceil(8) * h as usize;
     m.light_bits.extend(std::iter::repeat_n(0xFF, per_light * lights.len()));
     let i_light_actors = m.lights.len() as i32;
     m.lights.extend(lights.iter().copied());
@@ -582,7 +582,7 @@ pub fn shade_filled_faces(m: &mut Model, light_maps: std::ops::Range<usize>, lig
             continue;
         }
         let (w, h) = (lm.u_clamp.max(0) as usize, lm.v_clamp.max(0) as usize);
-        let row_bytes = (w + 7) / 8;
+        let row_bytes = w.div_ceil(8);
         let per_light = row_bytes * h;
         let mut k = 0usize;
         while let Some(&raw) = m.lights.get(lm.i_light_actors as usize + k) {

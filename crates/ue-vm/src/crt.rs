@@ -386,8 +386,8 @@ fn round_ext(v: Dd) -> Dd {
 /// is a multiple of pi/2 plus a tiny term that a double cannot hold next to it; there it is worked out with
 /// double-double constants. Elsewhere a double is exact enough for every caller (they truncate after a scaling).
 fn fpatan(y: f64, x: f64) -> Dd {
-    const PI_2: Dd = Dd(1.5707963267948966, 6.123233995736766e-17);
-    const PI: Dd = Dd(3.141592653589793, 1.2246467991473532e-16);
+    const PI_2: Dd = Dd(std::f64::consts::FRAC_PI_2, 6.123233995736766e-17);
+    const PI: Dd = Dd(std::f64::consts::PI, 1.2246467991473532e-16);
     let (ay, ax) = (y.abs(), x.abs());
     if ay > 0.0 && ax < ay * 9.5367431640625e-7 {
         // +-pi/2 - atan(x/y), atan(t) = t - t^3/3 for tiny t

@@ -10,8 +10,10 @@ pub mod bytecode;
 pub mod object;
 pub mod mods;
 
+/// The magic number every UE1 package starts with.
 pub const PACKAGE_TAG: u32 = 0x9E2A_83C1;
 
+/// Why a package could not be read.
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
@@ -41,6 +43,7 @@ impl From<std::io::Error> for Error {
     }
 }
 
+/// The crate's result type.
 pub type Result<T> = std::result::Result<T, Error>;
 
 /// Little-endian cursor over a byte slice with the primitive encodings used by UE1 packages.
@@ -50,16 +53,14 @@ pub struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
+    /// A cursor over `data`, starting at byte `pos`.
     pub fn new(data: &'a [u8], pos: usize) -> Self {
         Reader { data, pos }
     }
 
+    /// The current byte offset into the slice.
     pub fn pos(&self) -> usize {
         self.pos
-    }
-
-    pub fn seek(&mut self, pos: usize) {
-        self.pos = pos;
     }
 
     fn take(&mut self, n: usize, what: &'static str) -> Result<&'a [u8]> {
@@ -98,6 +99,7 @@ impl<'a> Reader<'a> {
         Ok(f32::from_bits(self.u32()?))
     }
 
+    /// The next `n` raw bytes.
     pub fn bytes(&mut self, n: usize) -> Result<&'a [u8]> {
         self.take(n, "bytes")
     }
@@ -153,6 +155,7 @@ impl<'a> Reader<'a> {
     }
 }
 
+/// A package or class GUID, printed as 32 hex digits in file order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Guid(pub [u8; 16]);
 
@@ -162,18 +165,22 @@ impl fmt::Display for Guid {
     }
 }
 
+/// One entry of a package's generation list (version 68 on): the table sizes of an earlier save of the package.
 #[derive(Debug, Clone, Copy)]
 pub struct Generation {
     pub export_count: u32,
     pub name_count: u32,
 }
 
+/// One entry of the name table.
 #[derive(Debug, Clone)]
 pub struct NameEntry {
     pub name: String,
     pub flags: u32,
 }
 
+/// One entry of the import table: an object that lives in another package. The `i32` fields are name indices,
+/// except `outer`.
 #[derive(Debug, Clone)]
 pub struct Import {
     pub class_package: i32,
@@ -183,6 +190,8 @@ pub struct Import {
     pub object_name: i32,
 }
 
+/// One entry of the export table: an object stored in this package. `object_name` is a name index; the serial
+/// range locates its payload in the file.
 #[derive(Debug, Clone)]
 pub struct Export {
     /// Object reference to the class (negative = import, positive = export, 0 = the `Class` class).
@@ -195,6 +204,7 @@ pub struct Export {
     pub serial_offset: u32,
 }
 
+/// A parsed package: its header and tables, plus the file's bytes for the export payloads.
 #[derive(Debug)]
 pub struct Package {
     pub version: u16,
@@ -220,6 +230,7 @@ pub enum ObjectRef {
 }
 
 impl ObjectRef {
+    /// Decodes a package's object reference: 0 is none, -n is import n-1, +n is export n-1.
     pub fn from_index(i: i32) -> ObjectRef {
         match i {
             0 => ObjectRef::None,
@@ -230,6 +241,7 @@ impl ObjectRef {
 }
 
 impl Package {
+    /// Reads and parses the package file at `path`.
     pub fn open(path: impl AsRef<Path>) -> Result<Package> {
         Package::parse(std::fs::read(path)?)
     }
@@ -239,6 +251,8 @@ impl Package {
         Package::parse(source.read()?)
     }
 
+    /// Parses a package held in memory. Table counts and offsets are sanity-checked so that a damaged file gives
+    /// an error instead of a huge allocation.
     pub fn parse(data: Vec<u8>) -> Result<Package> {
         let mut r = Reader::new(&data, 0);
         let tag = r.u32()?;
@@ -324,6 +338,7 @@ impl Package {
         Ok(Package { version, licensee, flags, guid, generations, heritage, names, imports, exports, data })
     }
 
+    /// The name at `index` in the name table, or `<bad name>` for an index outside it.
     pub fn name(&self, index: i32) -> &str {
         usize::try_from(index)
             .ok()
@@ -343,6 +358,7 @@ impl Package {
         }
     }
 
+    /// The class name of export `index` (`Class` for the class objects themselves).
     pub fn export_class_name(&self, index: usize) -> String {
         match ObjectRef::from_index(self.exports[index].class) {
             ObjectRef::None => "Class".to_string(),
@@ -375,10 +391,6 @@ impl Package {
             }
         }
         None
-    }
-
-    pub fn file_len(&self) -> usize {
-        self.data.len()
     }
 }
 

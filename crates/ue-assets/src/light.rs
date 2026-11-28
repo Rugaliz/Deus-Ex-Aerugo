@@ -129,6 +129,45 @@ pub fn light_type_brightness(light_type: u8, b: f32, period: u8, phase: u8, id_b
     v.clamp(0.0, 1.0)
 }
 
+/// Render.dll's table `x^-0.5` (`FLightManager::Init`, 10b024b0): by the top 10 mantissa bits and the exponent byte.
+pub fn fast_inv_sqrt(x: f32) -> f32 {
+    use std::sync::OnceLock;
+    static T: OnceLock<(Vec<f32>, Vec<f32>)> = OnceLock::new();
+    let (mant, exp) = T.get_or_init(|| {
+        let pow = |x: f32| -> f32 {
+            let v = (x.abs() as f64).powf(-0.5) as f32;
+            if v.is_nan() {
+                0.0
+            } else {
+                v
+            }
+        };
+        ((0..1024u32).map(|j| pow(f32::from_bits(0x3f80_0000 + j * 0x2000))).collect(), (0..512u32).map(|k| pow(f32::from_bits(k << 23))).collect())
+    });
+    let b = x.to_bits();
+    mant[((b >> 13) & 0x3ff) as usize] * exp[(b >> 23) as usize]
+}
+
+/// Render.dll's table square root (`FLightManager::Init`, 10b02080): 2048 entries by the low exponent bit and the top
+/// 10 mantissa bits, plus half the exponent.
+pub fn fast_sqrt(x: f32) -> f32 {
+    use std::sync::OnceLock;
+    static T: OnceLock<Vec<u32>> = OnceLock::new();
+    let t = T.get_or_init(|| {
+        let mut t = vec![0u32; 2048];
+        for i in 0..1024u32 {
+            let m = f32::from_bits(i * 0x2000 + 0x3f80_0000);
+            let s = (m as f64).sqrt() as f32;
+            let h = f32::from_bits(s.to_bits().wrapping_sub(0x2000_0000));
+            t[i as usize] = ((h as f64 * 2f64.sqrt()) as f32).to_bits();
+            t[1024 + i as usize] = (h + h).to_bits();
+        }
+        t
+    });
+    let b = x.to_bits();
+    f32::from_bits(t[((b >> 13) & 0x7ff) as usize].wrapping_add((b & 0x7f00_0000) >> 1))
+}
+
 #[cfg(test)]
 mod type_tests {
     use super::*;
@@ -190,43 +229,4 @@ mod type_tests {
         assert!(moved > 200, "{moved}");
         assert!(g.b.iter().all(|x| (0.0..=1.0).contains(x)));
     }
-}
-
-/// Render.dll's table `x^-0.5` (`FLightManager::Init`, 10b024b0): by the top 10 mantissa bits and the exponent byte.
-pub fn fast_inv_sqrt(x: f32) -> f32 {
-    use std::sync::OnceLock;
-    static T: OnceLock<(Vec<f32>, Vec<f32>)> = OnceLock::new();
-    let (mant, exp) = T.get_or_init(|| {
-        let pow = |x: f32| -> f32 {
-            let v = (x.abs() as f64).powf(-0.5) as f32;
-            if v.is_nan() {
-                0.0
-            } else {
-                v
-            }
-        };
-        ((0..1024u32).map(|j| pow(f32::from_bits(0x3f80_0000 + j * 0x2000))).collect(), (0..512u32).map(|k| pow(f32::from_bits(k << 23))).collect())
-    });
-    let b = x.to_bits();
-    mant[((b >> 13) & 0x3ff) as usize] * exp[(b >> 23) as usize]
-}
-
-/// Render.dll's table square root (`FLightManager::Init`, 10b02080): 2048 entries by the low exponent bit and the top
-/// 10 mantissa bits, plus half the exponent.
-pub fn fast_sqrt(x: f32) -> f32 {
-    use std::sync::OnceLock;
-    static T: OnceLock<Vec<u32>> = OnceLock::new();
-    let t = T.get_or_init(|| {
-        let mut t = vec![0u32; 2048];
-        for i in 0..1024u32 {
-            let m = f32::from_bits(i * 0x2000 + 0x3f80_0000);
-            let s = (m as f64).sqrt() as f32;
-            let h = f32::from_bits(s.to_bits().wrapping_sub(0x2000_0000));
-            t[i as usize] = ((h as f64 * 2f64.sqrt()) as f32).to_bits();
-            t[1024 + i as usize] = (h + h).to_bits();
-        }
-        t
-    });
-    let b = x.to_bits();
-    f32::from_bits(t[((b >> 13) & 0x7ff) as usize].wrapping_add((b & 0x7f00_0000) >> 1))
 }

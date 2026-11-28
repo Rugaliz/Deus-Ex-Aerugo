@@ -259,6 +259,8 @@ pub struct Instance {
     pub strings: Vec<String>,
 }
 
+/// Every class, struct, property and function of the loaded script packages, with x86-compatible memory layouts
+/// and class defaults. Built once at start-up; the VM's objects are `Instance`s laid out by it.
 pub struct Registry {
     pub names: Interner,
     pub packages: Vec<LoadedPackage>,
@@ -280,13 +282,16 @@ pub struct Registry {
     /// The game folder, when loaded from one (resource packages are found under it on demand).
     game_dir: Option<std::path::PathBuf>,
     config_cache: HashMap<ClassId, Vec<(PropDef, u32, String)>>,
-    /// Defaults changed at run time (`set Class Prop Value`), applied to the class and everything derived from it.
-    runtime_defaults: HashMap<ClassId, Vec<(String, String)>>,
     /// `find_prop` answers by (class, name id): the class that declares it and the index in its list.
-    prop_lookup: std::cell::RefCell<FxHashMap<(ClassId, u32), Option<(ClassId, usize)>>>,
+    prop_lookup: std::cell::RefCell<FxHashMap<(ClassId, u32), Option<PropSlot>>>,
     /// `find_function_in_state` answers by (class, state, name id).
-    func_lookup: std::cell::RefCell<FxHashMap<(ClassId, Option<(ClassId, usize)>, u32), Option<FuncLoc>>>,
+    func_lookup: std::cell::RefCell<FxHashMap<FuncLookupKey, Option<FuncLoc>>>,
 }
+
+/// Where `find_prop` found a property: the declaring class and the index in its list.
+type PropSlot = (ClassId, usize);
+/// `find_function_in_state`'s cache key: class, state (its class and index), function name id.
+type FuncLookupKey = (ClassId, Option<(ClassId, usize)>, u32);
 
 /// Package names listed in `[Editor.EditorEngine]` as `EditPackages=`, in order.
 pub fn edit_packages(ini: &str) -> Vec<String> {
@@ -297,12 +302,13 @@ pub fn edit_packages(ini: &str) -> Vec<String> {
 }
 
 impl Registry {
-    /// Loads the script packages the game configures (in `System/DeusEx.ini`) from `<game>/System/`.
     /// The game folder this registry was loaded from.
     pub fn game_dir(&self) -> Option<&std::path::Path> {
         self.game_dir.as_deref()
     }
 
+    /// Loads the script packages the game configures (`EditPackages` in `System/DeusEx.ini`) from
+    /// `<game>/System/`, then the port's built-in package and the script packages that mods add.
     pub fn load_game(game_dir: &Path) -> Result<Registry> {
         let sys = game_dir.join("System");
         let ini = std::fs::read(sys.join("DeusEx.ini")).map_err(Error::Io)?;
@@ -334,6 +340,7 @@ impl Registry {
         Ok(reg)
     }
 
+    /// Loads the named packages from `system_dir`, in order, and builds their classes, structs and layouts.
     pub fn load_packages(system_dir: &Path, names: &[String]) -> Result<Registry> {
         let mut reg = Registry {
             names: Interner::new(),
@@ -351,7 +358,6 @@ impl Registry {
             config: None,
             game_dir: None,
             config_cache: HashMap::new(),
-            runtime_defaults: HashMap::new(),
             state_exports: FxHashMap::default(),
             prop_lookup: Default::default(),
             func_lookup: Default::default(),
@@ -664,7 +670,7 @@ impl Registry {
             within,
             config_name: self.packages[pi].name_map[co.config_name as usize],
             props,
-            size: (top + 3) / 4 * 4,
+            size: top.div_ceil(4) * 4,
             consts,
             enums,
             structs,
@@ -720,7 +726,7 @@ impl Registry {
             native_index: f.native_index,
             oper_precedence: f.oper_precedence,
             props,
-            frame_size: (top + 3) / 4 * 4,
+            frame_size: top.div_ceil(4) * 4,
             export: (pi, ei),
             script_mem_size: f.body.script_mem_size as u32,
         })

@@ -10,6 +10,7 @@ const FUNC_NET: u32 = 0x40;
 /// `CPF_Net`: a replication offset follows the category name.
 const CPF_NET: u32 = 0x20;
 
+/// The type of a tagged property, from the low four bits of its info byte (`FixedArray` is not stored in tags).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PropType {
     Byte,
@@ -78,7 +79,7 @@ pub struct StackHeader {
 }
 
 /// Reads one tagged property stream starting at the reader's position, up to and including the `None` terminator.
-/// `none_name` is the name-table index of "None" (0 in every shipped package, but looked up to be safe).
+/// The stream ends at the name "None", which is looked up in the name table (index 0 in every shipped package).
 pub fn read_tags(r: &mut Reader, pkg: &Package) -> Result<Vec<Tag>> {
     let none = pkg.names.iter().position(|n| n.name == "None").unwrap_or(0) as i32;
     let mut tags = Vec::new();
@@ -127,6 +128,7 @@ pub fn read_tags(r: &mut Reader, pkg: &Package) -> Result<Vec<Tag>> {
     }
 }
 
+/// `UField`'s serialised part: the super field and the next field in the outer's chain (object references).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct FieldHeader {
     pub super_ref: i32,
@@ -147,6 +149,7 @@ pub struct StructBody {
     pub script_mem_size: usize,
 }
 
+/// One entry of a class's dependency list (the compiler's record of the classes it was built against).
 #[derive(Debug, Clone)]
 pub struct Dependency {
     pub class: i32,
@@ -154,6 +157,7 @@ pub struct Dependency {
     pub script_text_crc: u32,
 }
 
+/// A `UClass` export.
 #[derive(Debug, Clone)]
 pub struct ClassObject {
     pub field: FieldHeader,
@@ -173,12 +177,14 @@ pub struct ClassObject {
     pub defaults: Vec<Tag>,
 }
 
+/// A `UStruct` export (a script struct).
 #[derive(Debug, Clone)]
 pub struct StructObject {
     pub field: FieldHeader,
     pub body: StructBody,
 }
 
+/// A `UFunction` export. `rep_offset` is present only for replicated (`FUNC_Net`) functions.
 #[derive(Debug, Clone)]
 pub struct FunctionObject {
     pub field: FieldHeader,
@@ -189,6 +195,7 @@ pub struct FunctionObject {
     pub rep_offset: Option<u16>,
 }
 
+/// A `UState` export.
 #[derive(Debug, Clone)]
 pub struct StateObject {
     pub field: FieldHeader,
@@ -199,18 +206,21 @@ pub struct StateObject {
     pub state_flags: u32,
 }
 
+/// A `UEnum` export: its value names (name indices) in order.
 #[derive(Debug, Clone)]
 pub struct EnumObject {
     pub field: FieldHeader,
     pub names: Vec<i32>,
 }
 
+/// A `UConst` export: the constant's source text.
 #[derive(Debug, Clone)]
 pub struct ConstObject {
     pub field: FieldHeader,
     pub value: String,
 }
 
+/// The class of a `UProperty` export (`ByteProperty`, `IntProperty`...).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PropertyKind {
     Byte,
@@ -228,6 +238,7 @@ pub enum PropertyKind {
     Map,
 }
 
+/// A `UProperty` export: one script variable or parameter.
 #[derive(Debug, Clone)]
 pub struct PropertyObject {
     pub field: FieldHeader,
@@ -244,6 +255,7 @@ pub struct PropertyObject {
     pub count: i32,
 }
 
+/// A `UTextBuffer` export (a class's script source, or its default properties text).
 #[derive(Debug, Clone)]
 pub struct TextBufferObject {
     pub pos: u32,
@@ -251,6 +263,7 @@ pub struct TextBufferObject {
     pub text: String,
 }
 
+/// A decoded export, by kind.
 #[derive(Debug, Clone)]
 pub enum Object {
     Class(ClassObject),

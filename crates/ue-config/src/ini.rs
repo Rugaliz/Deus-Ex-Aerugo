@@ -1,12 +1,14 @@
 //! The engine's ini dialect: `[Section]` headers, `Key=Value` lines (the value is everything after the first `=`),
 //! `;` comments, case-insensitive section and key names, keys that may repeat (`Paths=`, `Aliases[0]=`).
 
+/// One `[Section]` with its entries in file order (repeated keys kept).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Section {
     pub name: String,
     pub entries: Vec<(String, String)>,
 }
 
+/// A parsed ini file: its sections in file order.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Ini {
     pub sections: Vec<Section>,
@@ -27,6 +29,8 @@ pub fn decode(bytes: &[u8]) -> String {
 }
 
 impl Ini {
+    /// Parses ini text. Lines before the first section header and lines without `=` are skipped; a repeated
+    /// section header continues the earlier section.
     pub fn parse(text: &str) -> Ini {
         let mut ini = Ini::default();
         let mut cur: Option<usize> = None;
@@ -60,6 +64,7 @@ impl Ini {
         }
     }
 
+    /// The section called `name` (case-insensitive).
     pub fn section(&self, name: &str) -> Option<&Section> {
         self.section_index(name).map(|i| &self.sections[i])
     }
@@ -91,6 +96,7 @@ impl Ini {
         }
     }
 
+    /// The ini as text: one `[Section]` block per section, `Key=Value` lines, a blank line after each block.
     pub fn to_text(&self) -> String {
         let mut s = String::new();
         for sec in &self.sections {

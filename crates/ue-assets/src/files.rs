@@ -103,12 +103,6 @@ pub fn vector_prop(pkg: &Package, export: usize, name: &str) -> Option<[f32; 3]>
     p.vector(pkg, name)
 }
 
-/// Reads an object-reference property (compact index) of an object, e.g. a brush actor's `Brush`.
-pub fn object_prop(pkg: &Package, export: usize, name: &str) -> Option<i32> {
-    let p = crate::payload(pkg, export).ok()?;
-    p.object(pkg, name)
-}
-
 impl Payload<'_> {
     pub fn vector(&self, pkg: &Package, name: &str) -> Option<[f32; 3]> {
         use ue_package::object::PropType;
