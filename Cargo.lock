@@ -19,7 +19,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "aerugo-modkit"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "dx-soft",
  "dx-vk",
@@ -182,7 +182,7 @@ dependencies = [
 
 [[package]]
 name = "dx-audio"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "sdl3",
  "ue-assets",
@@ -191,15 +191,15 @@ dependencies = [
 
 [[package]]
 name = "dx-fractal"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 
 [[package]]
 name = "dx-input"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 
 [[package]]
 name = "dx-light"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "ue-assets",
  "ue-bsp",
@@ -210,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "dx-play"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "dx-audio",
  "dx-input",
@@ -233,7 +233,7 @@ dependencies = [
 
 [[package]]
 name = "dx-soft"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "dx-fractal",
  "png",
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "dx-vis"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "ue-assets",
  "ue-bsp",
@@ -254,7 +254,7 @@ dependencies = [
 
 [[package]]
 name = "dx-vk"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "ash",
  "bytemuck",
@@ -886,7 +886,7 @@ dependencies = [
 
 [[package]]
 name = "ue-assets"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "ue-math",
  "ue-package",
@@ -894,7 +894,7 @@ dependencies = [
 
 [[package]]
 name = "ue-bsp"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "ue-assets",
  "ue-math",
@@ -903,25 +903,25 @@ dependencies = [
 
 [[package]]
 name = "ue-config"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "ue-package",
 ]
 
 [[package]]
 name = "ue-math"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 
 [[package]]
 name = "ue-package"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "zip",
 ]
 
 [[package]]
 name = "ue-registry"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "ue-config",
  "ue-package",
@@ -929,7 +929,7 @@ dependencies = [
 
 [[package]]
 name = "ue-vm"
-version = "1.0.0-rc.2"
+version = "1.0.0-rc.3"
 dependencies = [
  "libc",
  "ue-assets",
