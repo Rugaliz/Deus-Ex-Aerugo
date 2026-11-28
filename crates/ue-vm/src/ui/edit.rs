@@ -2,10 +2,10 @@
 //! caret. Ported in behaviour from the `XEditWindow` functions of Extension.dll, with these simplifications: lines break
 //! only at newlines (the caret is not placed inside wrapped lines), the clipboard is internal to the port, no sounds.
 
-use crate::ui_gc::GcState;
-use crate::ui_args::color_arg;
+use crate::ui::gc::GcState;
+use crate::ui::args::color_arg;
 use crate::{Value, Vm, VmError};
-use crate::ui_args::{bl, fl, iv, ob};
+use crate::ui::args::{bl, fl, iv, ob};
 
 type Res<T> = Result<T, VmError>;
 
@@ -111,7 +111,7 @@ impl Vm {
     }
 
     /// The rows of the text (`GenerateLines` with the edit's GC) and the line height.
-    fn edit_rows(&mut self, w: u32) -> (Vec<u32>, Vec<crate::ui_paint::TextRow>, f32) {
+    fn edit_rows(&mut self, w: u32) -> (Vec<u32>, Vec<crate::ui::paint::TextRow>, f32) {
         let gc = self.edit_gc(w);
         let lh = self.edit_line_height(w);
         let (s, rows) = self.large_text_rows(w, &gc);
@@ -120,7 +120,7 @@ impl Vm {
 
     /// `PosToRowCol`: the row holding a character position (the last row starting at or before it; row 0 without
     /// rows) and the column in it.
-    fn edit_row_of(rows: &[crate::ui_paint::TextRow], pos: usize) -> (usize, usize) {
+    fn edit_row_of(rows: &[crate::ui::paint::TextRow], pos: usize) -> (usize, usize) {
         let r = rows.iter().rposition(|row| row.start <= pos).unwrap_or(0);
         let start = rows.get(r).map(|row| row.start).unwrap_or(0);
         (r, pos.saturating_sub(start))
@@ -134,7 +134,7 @@ impl Vm {
 
     /// `ColToX`: the row's left edge (`hAlign` 0: the truncated margin; the row width is not clamped here) plus the
     /// pixel offset of the column from the row start (`CharToPixel`).
-    fn edit_col_x(&mut self, w: u32, s: &[u32], rows: &[crate::ui_paint::TextRow], r: usize, col: usize) -> f32 {
+    fn edit_col_x(&mut self, w: u32, s: &[u32], rows: &[crate::ui::paint::TextRow], r: usize, col: usize) -> f32 {
         let (start, rw) = rows.get(r).map(|row| (row.start, row.width)).unwrap_or((0, 0.0));
         let base = if self.wi_pub(w, "hAlign") == 0 { self.wf_pub(w, "hMargin").trunc() } else { self.large_text_row_x(w, rw) };
         let end = (start + col).min(s.len());

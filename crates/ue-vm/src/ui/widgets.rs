@@ -3,7 +3,7 @@
 //! gets the native behaviour; the script events of the derived class run where the original native code runs them.
 
 use crate::{Value, Vm, VmError};
-use crate::ui_args::{bl, color_arg, fl, iv, ob};
+use crate::ui::args::{bl, color_arg, fl, iv, ob};
 
 type Res<T> = Result<T, VmError>;
 
@@ -723,7 +723,7 @@ impl Vm {
                     // `GrabMouseEvents` 1003a1d0: the mouse buttons and axes)
                     let mouse = n == "handleMouseRef";
                     for k in 0..255u32 {
-                        if crate::ui_input::is_mouse_button(k as i32) == mouse {
+                        if crate::ui::input::is_mouse_button(k as i32) == mouse {
                             let _ = self.set_prop(root, "keyDownMap", k, Value::Byte(0));
                         }
                     }
@@ -1062,7 +1062,7 @@ impl Vm {
             // ---- TextWindow
             "SetText" if has(Kind::Text) => {
                 let new = match a.first() {
-                    Some(Value::Str(s)) => crate::ui_natives::convert_script_string(s),
+                    Some(Value::Str(s)) => crate::ui::natives::convert_script_string(s),
                     _ => String::new(),
                 };
                 let old = match self.get_prop(this, "text", 0) {
@@ -1080,7 +1080,7 @@ impl Vm {
             }
             "AppendText" if has(Kind::Text) => {
                 let add = match a.first() {
-                    Some(Value::Str(s)) => crate::ui_natives::convert_script_string(s),
+                    Some(Value::Str(s)) => crate::ui::natives::convert_script_string(s),
                     _ => String::new(),
                 };
                 let mut old = match self.get_prop(this, "text", 0) {

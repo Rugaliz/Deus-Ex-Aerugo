@@ -2,7 +2,7 @@
 //! over the frame after the window system (`UGameEngine::Draw`). They draw into `Vm::canvas_frame` (the scene frame,
 //! `Canvas.FramePtr`) and collect screen-pixel draw commands in `Vm::canvas_list`. Spec: `docs/canvas.md`.
 
-use crate::ui_gc::{DrawCmd, FontData};
+use crate::ui::gc::{DrawCmd, FontData};
 use crate::{Value, Vm, VmError};
 
 type Res<T> = Result<T, VmError>;

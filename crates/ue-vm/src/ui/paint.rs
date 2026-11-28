@@ -61,7 +61,7 @@ impl Vm {
 
     /// Paints the player's whole window tree and returns the draw list (bottom to top). The screen size is in real pixels;
     /// the root divides it by its multiplier and the draw list is scaled back by it.
-    pub fn ui_paint(&mut self, pawn: u32, screen_w: f32, screen_h: f32) -> Vec<crate::ui_gc::DrawCmd> {
+    pub fn ui_paint(&mut self, pawn: u32, screen_w: f32, screen_h: f32) -> Vec<crate::ui::gc::DrawCmd> {
         let root = self.ui_set_screen(pawn, screen_w, screen_h);
         self.ui.draw.clear();
         self.ui.views.clear();
@@ -84,12 +84,12 @@ impl Vm {
     }
 
     /// The `GC.DrawActor`/`ClearZ` commands of the last `ui_paint`.
-    pub fn ui_actor_cmds(&self) -> &[crate::ui_gc::ActorCmd] {
+    pub fn ui_actor_cmds(&self) -> &[crate::ui::gc::ActorCmd] {
         &self.ui.actor_cmds
     }
 
     /// The 3D views of the last `ui_paint`; each lies after `after` quads of its draw list.
-    pub fn ui_views(&self) -> &[crate::ui_gc::ViewCmd] {
+    pub fn ui_views(&self) -> &[crate::ui::gc::ViewCmd] {
         &self.ui.views
     }
 
@@ -200,7 +200,7 @@ impl Vm {
 
     /// `Draw`: the window's own drawing. Native classes draw first or last around the script event, as in the original.
     fn ui_draw_event(&mut self, w: u32, g: u32) {
-        use crate::ui_widgets::Kind;
+        use crate::ui::widgets::Kind;
         let kinds = self.ui_kinds(w);
         // the most derived native class decides
         let top = kinds.iter().rev().find(|k| matches!(k, Kind::Border | Kind::Checkbox | Kind::Button | Kind::Toggle | Kind::TextLog | Kind::LargeText | Kind::Text | Kind::Scale | Kind::List | Kind::Edit | Kind::Computer | Kind::Viewport)).copied();
@@ -310,7 +310,7 @@ impl Vm {
 
     /// `GenerateLines` (1002da70) at the window's configured width: the text's rows (width, start, length, text state
     /// at the row start), wrapped at `Width - 2 hMargin` when `bWordWrap`, laid out with `gc`.
-    pub(crate) fn large_text_rows(&mut self, w: u32, gc: &crate::ui_gc::GcState) -> (Vec<u32>, Vec<TextRow>) {
+    pub(crate) fn large_text_rows(&mut self, w: u32, gc: &crate::ui::gc::GcState) -> (Vec<u32>, Vec<TextRow>) {
         let hm = self.wf_pub(w, "hMargin");
         let width = self.wf_pub(w, "width");
         let wrap = if self.wb_pub(w, "bWordWrap") { (width - (hm + hm)).max(0.0) } else { 0.0 };
@@ -320,7 +320,7 @@ impl Vm {
         };
         let s: Vec<u32> = text.chars().map(|c| c as u32).collect();
         let mut rows: Vec<TextRow> = Vec::new();
-        let mut state = crate::ui_gc::TextState::default();
+        let mut state = crate::ui::gc::TextState::default();
         let mut pos = 0usize;
         while let Some(line) = self.parse_line(gc, &s, pos, s.len(), &state, wrap) {
             rows.push(TextRow { width: line.width, start: line.start, len: line.len, state: state.clone() });
@@ -363,7 +363,7 @@ impl Vm {
         let (hm, vm) = (self.wf_pub(w, "hMargin"), self.wf_pub(w, "vMargin"));
         let (width, height) = (self.wf_pub(w, "width"), self.wf_pub(w, "height"));
         // the rows, with the window's own GC as `ConfigurationChanged` makes them (an edit window's text is literal)
-        let (lst, lh) = if self.ui_kinds(w).contains(&crate::ui_widgets::Kind::Edit) {
+        let (lst, lh) = if self.ui_kinds(w).contains(&crate::ui::widgets::Kind::Edit) {
             let gc = self.edit_gc_pub(w);
             let lh = self.edit_line_height_pub(w);
             (gc, lh)
@@ -580,7 +580,7 @@ impl Vm {
         };
         let s: Vec<u32> = text.chars().map(|c| c as u32).collect();
         let (mut rows, mut max_w) = (0usize, 0.0f32);
-        let mut state = crate::ui_gc::TextState::default();
+        let mut state = crate::ui::gc::TextState::default();
         let mut pos = 0usize;
         while let Some(line) = self.parse_line(&st, &s, pos, s.len(), &state, wrap) {
             rows += 1;
@@ -639,7 +639,7 @@ pub(crate) struct TextRow {
     pub width: f32,
     pub start: usize,
     pub len: usize,
-    pub state: crate::ui_gc::TextState,
+    pub state: crate::ui::gc::TextState,
 }
 
 /// `ClipListSubtract` (1003c1d0): each rectangle present when the call starts that `s` overlaps is replaced by what is

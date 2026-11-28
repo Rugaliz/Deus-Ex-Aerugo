@@ -4,10 +4,10 @@
 
 use std::cmp::Ordering;
 
-use crate::ui_gc::GcState;
-use crate::ui_args::color_arg;
+use crate::ui::gc::GcState;
+use crate::ui::args::color_arg;
 use crate::{Value, Vm, VmError};
-use crate::ui_args::{bl, fl, iv, ob, st};
+use crate::ui::args::{bl, fl, iv, ob, st};
 
 type Res<T> = Result<T, VmError>;
 

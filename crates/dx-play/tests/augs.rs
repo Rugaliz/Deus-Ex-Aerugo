@@ -60,7 +60,7 @@ fn vision_augmentation_draws_pawns_through_the_window_system() {
     s.ui_quads(800, 600);
     let cmds = s.vm.ui_actor_cmds().to_vec();
     let sp = s.vm.reg.class_by_name("ScriptedPawn").unwrap();
-    let pawns: Vec<&ue_vm::ui_gc::ActorCmd> = cmds.iter().filter(|c| c.actor != 0 && s.vm.class_of(c.actor).map(|k| s.vm.is_a(k, sp)).unwrap_or(false)).collect();
+    let pawns: Vec<&ue_vm::ui::gc::ActorCmd> = cmds.iter().filter(|c| c.actor != 0 && s.vm.class_of(c.actor).map(|k| s.vm.is_a(k, sp)).unwrap_or(false)).collect();
     eprintln!("{} DrawActor commands, {} of pawns", cmds.len(), pawns.len());
     assert!(!pawns.is_empty(), "no pawn drawn by the vision augmentation");
     for c in &pawns {

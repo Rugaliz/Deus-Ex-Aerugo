@@ -3,7 +3,7 @@
 //! slice: until then the manager lays out whatever children it has and forwards nothing to a scale.
 
 use crate::{Value, Vm, VmError};
-use crate::ui_args::{bl, fl, ob};
+use crate::ui::args::{bl, fl, ob};
 
 type Res<T> = Result<T, VmError>;
 

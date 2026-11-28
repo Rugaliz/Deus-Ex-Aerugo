@@ -1102,7 +1102,7 @@ impl Session {
     /// frame, which stamps what it draws (`LastRenderTime`, zone render times) like the main view. Once per engine
     /// frame; each view then draws exactly what its pass picked. (Coronas of these frames are not drawn.)
     fn update_subview_visibility(&mut self) {
-        let views: Vec<ue_vm::ui_gc::ViewCmd> = self.vm.ui_views().to_vec();
+        let views: Vec<ue_vm::ui::gc::ViewCmd> = self.vm.ui_views().to_vec();
         self.subview_vis.clear();
         self.subview_coronas.clear();
         self.subview_frames.clear();
@@ -1442,7 +1442,7 @@ impl Session {
 
     /// The 3D views of the viewport windows painted by the last `ui_quads`, ready for the renderer.
     pub fn ui_subviews(&mut self) -> Vec<dx_vk::renderer::SubView> {
-        let views: Vec<ue_vm::ui_gc::ViewCmd> = self.vm.ui_views().to_vec();
+        let views: Vec<ue_vm::ui::gc::ViewCmd> = self.vm.ui_views().to_vec();
         views
             .into_iter()
             .enumerate()
@@ -1482,7 +1482,7 @@ impl Session {
     /// The window system's `GC.DrawActor`s of the last `ui_quads` (vision augmentation), ready for the renderer: drawn
     /// by the main camera; a lit one gets the actor's lighting as in the world.
     pub fn ui_actor_draws(&mut self) -> Vec<dx_vk::renderer::UiActors> {
-        let cmds: Vec<ue_vm::ui_gc::ActorCmd> = self.vm.ui_actor_cmds().to_vec();
+        let cmds: Vec<ue_vm::ui::gc::ActorCmd> = self.vm.ui_actor_cmds().to_vec();
         if cmds.is_empty() {
             return Vec::new();
         }

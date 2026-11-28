@@ -37,28 +37,11 @@ pub use native_ext::{flag_hash, Flag, FlagStore};
 pub mod text_parser;
 mod config;
 pub mod ui;
-mod ui_args;
-mod ui_natives;
-mod ui_clip;
-mod ui_scale;
-mod ui_scale_window;
-mod ui_edit;
-mod ui_computer;
 pub mod save;
 pub mod save_dir;
-mod ui_list;
-mod ui_scroll;
-mod ui_radio;
 pub mod hash;
 pub mod import_save;
-mod ui_viewport;
 pub mod travel;
-mod ui_widgets;
-mod ui_textlog;
-pub mod ui_gc;
-mod ui_gc_natives;
-mod ui_paint;
-pub mod ui_input;
 pub mod player;
 mod ai_move;
 pub mod animation;
@@ -446,7 +429,7 @@ pub struct Vm {
     pub canvas_frame: canvas::CanvasFrame,
     /// What the canvas text and tile natives drew this frame (the console's `PostRender`), in screen pixels, drawn
     /// over the window system.
-    pub canvas_list: Vec<ui_gc::DrawCmd>,
+    pub canvas_list: Vec<ui::gc::DrawCmd>,
     /// Textures made at run time (snapshots), by object id.
     pub runtime_textures: ue_registry::FxHashMap<u32, snapshot::RuntimeTexture>,
     /// Snapshots the host is to take from the last frame drawn.

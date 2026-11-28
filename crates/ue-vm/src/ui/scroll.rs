@@ -2,7 +2,7 @@
 //! arrow buttons and a span scale each). Ported from the `XScrollAreaWindow` functions of Extension.dll.
 
 use crate::{Value, Vm, VmError};
-use crate::ui_args::{bl, fl, ob};
+use crate::ui::args::{bl, fl, ob};
 
 type Res<T> = Result<T, VmError>;
 

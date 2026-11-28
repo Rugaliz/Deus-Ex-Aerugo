@@ -4,7 +4,7 @@
 //! Extension.dll.
 
 use crate::{Value, Vm, VmError};
-use crate::ui_args::iv;
+use crate::ui::args::iv;
 
 type Res<T> = Result<T, VmError>;
 

@@ -2,9 +2,9 @@
 //! Ported from the `XRadioBoxWindow` functions of Extension.dll. The original keeps an array of its toggles; here the
 //! group is found from the tree (the toggles whose nearest radio box above them is this window), which is the same set.
 
-use crate::ui_widgets::Kind;
+use crate::ui::widgets::Kind;
 use crate::{Value, Vm, VmError};
-use crate::ui_args::ob;
+use crate::ui::args::ob;
 
 type Res<T> = Result<T, VmError>;
 

@@ -6,10 +6,10 @@
 //! single-key wait is in `VirtualKeyPressed`); graphics queued by
 //! `PrintGraphic` are drawn at their cell or pixel position.
 
-use crate::ui_args::color_arg;
+use crate::ui::args::color_arg;
 use crate::{Value, Vm, VmError};
 use std::collections::VecDeque;
-use crate::ui_args::{bl, fl, iv, ob};
+use crate::ui::args::{bl, fl, iv, ob};
 
 type Res<T> = Result<T, VmError>;
 

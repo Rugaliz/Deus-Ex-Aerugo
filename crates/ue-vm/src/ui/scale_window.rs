@@ -3,9 +3,9 @@
 //! Ported from the `XScaleWindow` functions of Extension.dll (the arithmetic hidden behind `ftol()` calls was read from
 //! the disassembly). Not done: the scale sounds (windows play no sounds yet).
 
-use crate::ui_args::color_arg;
+use crate::ui::args::color_arg;
 use crate::{Value, Vm, VmError};
-use crate::ui_args::{bl, fl, iv, ob};
+use crate::ui::args::{bl, fl, iv, ob};
 
 type Res<T> = Result<T, VmError>;
 

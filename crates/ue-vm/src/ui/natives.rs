@@ -1,7 +1,7 @@
-//! The script-callable natives of the window classes (`Window`, `RootWindow`, `ModalWindow`). See `ui.rs`.
+//! The script-callable natives of the window classes (`Window`, `RootWindow`, `ModalWindow`). See the `ui` module.
 
 use crate::{Value, Vm, VmError};
-use crate::ui_args::{bl, fl, ob};
+use crate::ui::args::{bl, fl, ob};
 
 type Res<T> = Result<T, VmError>;
 
@@ -46,47 +46,47 @@ impl Vm {
         if let Some(r) = self.native_tile(this, name, a) {
             return Some(r);
         }
-        if self.ui_kinds(this).contains(&crate::ui_widgets::Kind::Clip) {
+        if self.ui_kinds(this).contains(&crate::ui::widgets::Kind::Clip) {
             if let Some(r) = self.native_clip(this, name, a) {
                 return Some(r);
             }
         }
-        if self.ui_kinds(this).contains(&crate::ui_widgets::Kind::Edit) {
+        if self.ui_kinds(this).contains(&crate::ui::widgets::Kind::Edit) {
             if let Some(r) = self.native_edit(this, name, a) {
                 return Some(r);
             }
         }
-        if self.ui_kinds(this).contains(&crate::ui_widgets::Kind::Viewport) {
+        if self.ui_kinds(this).contains(&crate::ui::widgets::Kind::Viewport) {
             if let Some(r) = self.native_viewport(this, name, a) {
                 return Some(r);
             }
         }
-        if self.ui_kinds(this).contains(&crate::ui_widgets::Kind::Radio) {
+        if self.ui_kinds(this).contains(&crate::ui::widgets::Kind::Radio) {
             if let Some(r) = self.native_radio(this, name, a) {
                 return Some(r);
             }
         }
-        if self.ui_kinds(this).contains(&crate::ui_widgets::Kind::Computer) {
+        if self.ui_kinds(this).contains(&crate::ui::widgets::Kind::Computer) {
             if let Some(r) = self.native_computer(this, name, a) {
                 return Some(r);
             }
         }
-        if self.ui_kinds(this).contains(&crate::ui_widgets::Kind::List) {
+        if self.ui_kinds(this).contains(&crate::ui::widgets::Kind::List) {
             if let Some(r) = self.native_list(this, name, a) {
                 return Some(r);
             }
         }
-        if self.ui_kinds(this).contains(&crate::ui_widgets::Kind::ScrollArea) {
+        if self.ui_kinds(this).contains(&crate::ui::widgets::Kind::ScrollArea) {
             if let Some(r) = self.native_scroll_area(this, name, a) {
                 return Some(r);
             }
         }
-        if self.ui_kinds(this).contains(&crate::ui_widgets::Kind::Scale) {
+        if self.ui_kinds(this).contains(&crate::ui::widgets::Kind::Scale) {
             if let Some(r) = self.native_scale(this, name, a) {
                 return Some(r);
             }
         }
-        if self.ui_kinds(this).contains(&crate::ui_widgets::Kind::ScaleManager) {
+        if self.ui_kinds(this).contains(&crate::ui::widgets::Kind::ScaleManager) {
             if let Some(r) = self.native_scale_manager(this, name, a) {
                 return Some(r);
             }

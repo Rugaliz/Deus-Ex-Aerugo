@@ -3,8 +3,31 @@
 //! script variables (`x`, `width`, `winParent`, `firstChild`, `bIsVisible`, ...) are the window's state; the natives work
 //! on those variables directly, as the original native code worked on the same memory.
 //!
-//! Behaviour follows the original `XWindow`/`XRootWindow` code (see `docs/ui.md`). Not here yet: drawing, the graphics
-//! context, mouse and keyboard routing, focus and tab groups.
+//! Behaviour follows the original `XWindow`/`XRootWindow` code of Extension.dll. This module holds the window tree
+//! itself; the rest of the window system is in its submodules:
+//! - `natives`: the script-callable natives of `Window`, `RootWindow` and `ModalWindow`; `args` reads their arguments.
+//! - `input`: mouse and keyboard routing, focus, grabs, the cursor, timers. `paint`: drawing the tree into the draw
+//!   list. `gc` and `gc_natives`: the graphics context and its natives.
+//! - The native widget classes: `widgets` (buttons, tiles, text, ...), `clip`, `scroll`, `scale`, `scale_window`,
+//!   `list`, `edit`, `radio`, `computer`, `textlog` and `viewport`.
+
+pub(crate) mod args;
+pub(crate) mod clip;
+pub(crate) mod computer;
+pub(crate) mod edit;
+pub mod gc;
+pub(crate) mod gc_natives;
+pub mod input;
+pub(crate) mod list;
+pub(crate) mod natives;
+pub(crate) mod paint;
+pub(crate) mod radio;
+pub(crate) mod scale;
+pub(crate) mod scale_window;
+pub(crate) mod scroll;
+pub(crate) mod textlog;
+pub(crate) mod viewport;
+pub(crate) mod widgets;
 
 use crate::{Value, Vm, VmError};
 
@@ -31,18 +54,18 @@ pub struct UiState {
     /// Root windows, newest first (the original's global list).
     pub roots: Vec<u32>,
     /// Per-state appearance of button windows (the original keeps it in a native array).
-    pub buttons: std::collections::HashMap<u32, crate::ui_widgets::ButtonInfo>,
+    pub buttons: std::collections::HashMap<u32, crate::ui::widgets::ButtonInfo>,
     /// Entries of text log windows: text, colour, age in seconds.
     pub logs: std::collections::HashMap<u32, Vec<(String, [u8; 4], f32)>>,
     /// Names of the tick positions of scale windows (`SetEnumeration`).
     pub scale_enums: std::collections::HashMap<u32, Vec<String>>,
     /// Rows and columns of list windows.
-    pub lists: std::collections::HashMap<u32, crate::ui_list::ListData>,
+    pub lists: std::collections::HashMap<u32, crate::ui::list::ListData>,
     /// Undo history and caret state of edit windows, and the text last copied in any of them.
-    pub edits: std::collections::HashMap<u32, crate::ui_edit::EditData>,
+    pub edits: std::collections::HashMap<u32, crate::ui::edit::EditData>,
     pub clipboard: String,
     /// Event queue and display buffer of computer windows.
-    pub computers: std::collections::HashMap<u32, crate::ui_computer::ComputerData>,
+    pub computers: std::collections::HashMap<u32, crate::ui::computer::ComputerData>,
     /// `GameDirectory` objects: type (0 maps, 1 save games), filter, the listing.
     pub game_dirs: std::collections::HashMap<u32, crate::save_dir::GameDir>,
     /// The main view's master frame of the current frame (`XRootWindow::rootFrame`, the canvas's frame), for projecting
@@ -51,26 +74,26 @@ pub struct UiState {
     /// Each viewport window's last master frame (`XViewportWindow::viewportFrame`), made when it was last drawn.
     pub viewport_frames: std::collections::HashMap<u32, ViewInfo>,
     /// Graphics contexts by GC object, their saved states, the fonts loaded so far and the draw list of the frame.
-    pub gcs: ue_registry::FxHashMap<u32, crate::ui_gc::GcState>,
-    pub gc_stacks: ue_registry::FxHashMap<u32, Vec<crate::ui_gc::GcState>>,
-    pub fonts: ue_registry::FxHashMap<u32, Option<std::rc::Rc<crate::ui_gc::FontData>>>,
-    pub draw: Vec<crate::ui_gc::DrawCmd>,
+    pub gcs: ue_registry::FxHashMap<u32, crate::ui::gc::GcState>,
+    pub gc_stacks: ue_registry::FxHashMap<u32, Vec<crate::ui::gc::GcState>>,
+    pub fonts: ue_registry::FxHashMap<u32, Option<std::rc::Rc<crate::ui::gc::FontData>>>,
+    pub draw: Vec<crate::ui::gc::DrawCmd>,
     /// 3D views of the frame (`ViewportWindow`s) and whether the caller can draw them.
-    pub views: Vec<crate::ui_gc::ViewCmd>,
+    pub views: Vec<crate::ui::gc::ViewCmd>,
     /// `GC.DrawActor`/`ClearZ` commands of the frame (only recorded while `wants_views`).
-    pub actor_cmds: Vec<crate::ui_gc::ActorCmd>,
+    pub actor_cmds: Vec<crate::ui::gc::ActorCmd>,
     /// Counter that orders views and actor commands.
     pub cmd_seq: usize,
     pub wants_views: bool,
     /// `Viewport.CurrentTime` of the frame being drawn: `UCanvas::DrawTile` shows a texture's animation frame at it.
     pub viewport_time: f64,
     /// Timers by window and the id counter.
-    pub timers: std::collections::HashMap<u32, Vec<crate::ui_input::Timer>>,
+    pub timers: std::collections::HashMap<u32, Vec<crate::ui::input::Timer>>,
     pub next_timer: i32,
     /// Texture sizes by resource id.
     pub tex_sizes: ue_registry::FxHashMap<u32, (f32, f32)>,
     /// `ui_kinds` per window class.
-    pub(crate) kinds_cache: std::cell::RefCell<ue_registry::FxHashMap<ue_registry::ClassId, Vec<crate::ui_widgets::Kind>>>,
+    pub(crate) kinds_cache: std::cell::RefCell<ue_registry::FxHashMap<ue_registry::ClassId, Vec<crate::ui::widgets::Kind>>>,
     /// Nesting depth of `ConfigureChild` calls (clipping is recomputed only at the outermost level).
     configure_depth: u32,
 }

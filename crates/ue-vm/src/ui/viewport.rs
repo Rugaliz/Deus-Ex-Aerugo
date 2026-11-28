@@ -4,9 +4,9 @@
 //! between the quads painted before and after it; a disabled window (or one without a renderer) tiles its default
 //! texture instead.
 
-use crate::ui_gc::{GcState, ViewCmd};
+use crate::ui::gc::{GcState, ViewCmd};
 use crate::{Value, Vm, VmError};
-use crate::ui_args::{bl, ob};
+use crate::ui::args::{bl, ob};
 
 type Res<T> = Result<T, VmError>;
 

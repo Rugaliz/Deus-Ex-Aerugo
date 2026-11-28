@@ -1,7 +1,7 @@
-//! The script-callable natives of the `GC` class, and `GetGC`/`ReleaseGC` of windows. See `ui_gc.rs`.
+//! The script-callable natives of the `GC` class, and `GetGC`/`ReleaseGC` of windows. See `gc.rs`.
 
 use crate::{Value, Vm, VmError};
-use crate::ui_args::{bl, color_arg, fl, iv, ob};
+use crate::ui::args::{bl, color_arg, fl, iv, ob};
 
 type Res<T> = Result<T, VmError>;
 
@@ -277,7 +277,7 @@ impl Vm {
                         let _ = self.set_prop(actor, "Skin", 0, Obj(saved_skin));
                     }
                     self.ui.cmd_seq += 1;
-                    let cmd = crate::ui_gc::ActorCmd { after: self.ui.draw.len(), seq: self.ui.cmd_seq, actor, draw, clear_z: bl(a, 1, false) };
+                    let cmd = crate::ui::gc::ActorCmd { after: self.ui.draw.len(), seq: self.ui.cmd_seq, actor, draw, clear_z: bl(a, 1, false) };
                     self.ui.actor_cmds.push(cmd);
                 }
                 Void
@@ -285,7 +285,7 @@ impl Vm {
             "ClearZ" => {
                 if self.ui.wants_views {
                     self.ui.cmd_seq += 1;
-                    let cmd = crate::ui_gc::ActorCmd { after: self.ui.draw.len(), seq: self.ui.cmd_seq, actor: 0, draw: None, clear_z: true };
+                    let cmd = crate::ui::gc::ActorCmd { after: self.ui.draw.len(), seq: self.ui.cmd_seq, actor: 0, draw: None, clear_z: true };
                     self.ui.actor_cmds.push(cmd);
                 }
                 Void
