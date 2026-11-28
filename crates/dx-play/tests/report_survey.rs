@@ -323,3 +323,52 @@ fn survey_projectiles() {
         eprintln!("{n}: bExplodes {e:?} bIgnoresNanoDefense {i:?}");
     }
 }
+
+/// What a line from the save's eye hits along `SURVEY_DIR="pitch yaw"` (rotator units), nearest first.
+#[test]
+#[ignore]
+fn survey_save_trace() {
+    let slot: i32 = std::env::var("SURVEY_SLOT").ok().and_then(|v| v.parse().ok()).unwrap_or(130);
+    let Some(mut s) = load(slot) else { return };
+    let d: Vec<f32> = std::env::var("SURVEY_DIR").unwrap_or_default().split_whitespace().filter_map(|x| x.parse().ok()).collect();
+    let (p, y) = (d[0] * std::f32::consts::TAU / 65536.0, d[1] * std::f32::consts::TAU / 65536.0);
+    let me = s.player_location();
+    let eye = [me[0], me[1], me[2] + 40.0];
+    let end = [eye[0] + 2000.0 * p.cos() * y.cos(), eye[1] + 2000.0 * p.cos() * y.sin(), eye[2] + 2000.0 * p.sin()];
+    for h in s.vm.multi_line_check(eye, end, [0.0; 3], true, true, 0) {
+        let name = if h.actor == 0 { "-".into() } else { s.vm.name_of(h.actor).to_string() };
+        eprintln!("hit {name} at {:?} normal {:?} t {:.3} node {}", h.location, h.normal, h.time, h.item);
+    }
+}
+
+/// World surfaces of `SURVEY_MAP` with a vertex within `SURVEY_R` of `SURVEY_AT="x y z"`: texture, flags, box.
+#[test]
+#[ignore]
+fn survey_surfaces_near() {
+    let Some(g) = std::env::var_os("DEUSEX_DIR").map(PathBuf::from) else { return };
+    let map = std::env::var("SURVEY_MAP").unwrap_or_else(|_| "06_HongKong_Helibase".into());
+    let at: Vec<f32> = std::env::var("SURVEY_AT").unwrap_or_default().split_whitespace().filter_map(|x| x.parse().ok()).collect();
+    let r: f32 = std::env::var("SURVEY_R").ok().and_then(|v| v.parse().ok()).unwrap_or(150.0);
+    let s = Session::open(&g, &map).unwrap();
+    let m = &s.view.model;
+    let pkg = ue_package::Package::open(g.join("Maps").join(format!("{map}.dx"))).unwrap();
+    let tex = |t: i32| pkg.object_path(ue_package::ObjectRef::from_index(t)).unwrap_or_default();
+    for (i, sf) in m.surfs.iter().enumerate() {
+        let (mut mn, mut mx, mut near) = ([f32::MAX; 3], [f32::MIN; 3], false);
+        for nd in m.nodes.iter().filter(|nd| nd.i_surf == i as i32) {
+            for k in 0..nd.num_vertices as usize {
+                let Some(v) = m.verts.get(nd.i_vert_pool as usize + k) else { continue };
+                let Some(pt) = m.points.get(v.p_vertex as usize) else { continue };
+                near |= (0..3).map(|c| (pt[c] - at[c]).powi(2)).sum::<f32>().sqrt() < r;
+                for c in 0..3 {
+                    mn[c] = mn[c].min(pt[c]);
+                    mx[c] = mx[c].max(pt[c]);
+                }
+            }
+        }
+        if near {
+            let n = m.vectors.get(sf.v_normal as usize).copied().unwrap_or([0.0; 3]);
+            eprintln!("surf {i} n {n:?} flags {:#x} {} box {mn:?}..{mx:?} actor {}", sf.poly_flags, tex(sf.texture), sf.actor);
+        }
+    }
+}
