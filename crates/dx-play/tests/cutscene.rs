@@ -1,22 +1,13 @@
 //! Camera paths (`PHYS_Interpolating`) over `InterpolationPoint`s. Set `DEUSEX_DIR` to the game folder.
 
+mod common;
+
 use dx_play::Session;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use ue_vm::Value;
 
 const DT: f32 = 1.0 / 30.0;
-
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    for _ in 0..5 {
-        s.step_bound(DT);
-    }
-    assert_eq!(s.map_name, "01_NYC_UNATCOIsland");
-    Some(s)
-}
 
 /// The paths of the map: tag -> points sorted by position (object, location).
 fn paths(s: &mut Session) -> BTreeMap<String, Vec<(u32, [f32; 3])>> {
@@ -40,7 +31,7 @@ fn dist(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 #[test]
 fn the_player_rides_a_camera_path() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let all = paths(&mut s);
     for (tag, pts) in &all {
         eprintln!("path {tag}: {} points", pts.len());
@@ -59,7 +50,7 @@ fn the_player_rides_a_camera_path() {
         out
     };
     let mut best: Vec<(u32, [f32; 3])> = vec![];
-    for (_, v) in &all {
+    for v in all.values() {
         let c = chain(&mut s, v[0].0);
         if c.len() > best.len() {
             best = c;
@@ -270,8 +261,7 @@ fn survey_logo_actor_props() {
         let a = s.vm.live_actors().into_iter().find(|&a| s.vm.class_of(a) == Some(c)).unwrap();
         let mut line = format!("{name}:");
         for p in ["Mesh", "Texture", "Skin", "MultiSkins", "bMeshEnviroMap", "Style", "ScaleGlow", "AmbientGlow", "bUnlit", "DrawType", "Fatness", "bMeshCurvy", "LightType", "bParticles"] {
-            let i = if p == "MultiSkins" { 0 } else { 0 };
-            line += &format!(" {p}={:?}", s.vm.get_prop(a, p, i).ok());
+            line += &format!(" {p}={:?}", s.vm.get_prop(a, p, 0).ok());
         }
         eprintln!("{line}");
     }

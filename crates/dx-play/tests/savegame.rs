@@ -18,10 +18,10 @@ fn temp_dir(name: &str) -> PathBuf {
     d
 }
 
-fn new_game(dir: &PathBuf) -> Option<Session> {
+fn new_game(dir: &std::path::Path) -> Option<Session> {
     let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
     let mut s = Session::open(&g, "DX").unwrap();
-    s.vm.save_dir = Some(dir.clone());
+    s.vm.save_dir = Some(dir.to_path_buf());
     s.exec("StartNewGame 01_NYC_UNATCOIsland");
     run(&mut s, 5);
     assert_eq!(s.map_name, "01_NYC_UNATCOIsland");

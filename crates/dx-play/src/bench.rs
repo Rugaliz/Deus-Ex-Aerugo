@@ -70,6 +70,7 @@ pub fn run(session: &mut Session, size: (u32, u32), seconds: f64, turn_deg_per_s
         Some(v) if v == "save" => (session.yaw & 0xffff) as f32 * 360.0 / 65536.0,
         v => v.and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0),
     };
+    #[allow(clippy::let_unit_value)] // `()` in a build without the `profile` feature
     let profiler = start_profile(profile.is_some())?;
     let spikes: Option<f64> = std::env::var("DX_BENCH_SPIKES").ok().and_then(|v| v.parse().ok());
     let mut phase_sum: BTreeMap<&'static str, f64> = BTreeMap::new();

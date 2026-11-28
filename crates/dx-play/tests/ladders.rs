@@ -140,7 +140,7 @@ fn a_mover_grate_lets_the_walk_see_what_is_behind_it() {
     let model = s.vm.world_model.clone().unwrap();
     let texture = |n: u32| {
         let nd = &model.nodes[n as usize];
-        (nd.i_surf >= 0).then(|| pkg.object_path(ue_package::ObjectRef::from_index(model.surfs[nd.i_surf as usize].texture)).unwrap_or_default()).unwrap_or_default()
+        if nd.i_surf >= 0 { pkg.object_path(ue_package::ObjectRef::from_index(model.surfs[nd.i_surf as usize].texture)).unwrap_or_default() } else { String::new() }
     };
     let first_dynamic = s.vm.surf_info.len() as i32;
     let listed = &frames[0].vis.surfaces;

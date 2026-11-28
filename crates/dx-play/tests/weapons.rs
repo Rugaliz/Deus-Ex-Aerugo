@@ -1,8 +1,9 @@
 //! Weapon basics beyond firing the pistol: reloading, melee, thrown weapons. Set `DEUSEX_DIR` to the game folder.
 
+mod common;
+
 use dx_input::key_code;
 use dx_play::Session;
-use std::path::PathBuf;
 use ue_vm::Value;
 
 const DT: f32 = 1.0 / 30.0;
@@ -11,15 +12,6 @@ fn run(s: &mut Session, frames: usize) {
     for _ in 0..frames {
         s.step_bound(DT);
     }
-}
-
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    run(&mut s, 5);
-    assert_eq!(s.map_name, "01_NYC_UNATCOIsland");
-    Some(s)
 }
 
 fn geti(s: &mut Session, o: u32, n: &str) -> i32 {
@@ -43,7 +35,7 @@ fn fire(s: &mut Session, frames: usize) {
 
 #[test]
 fn the_pistol_reloads() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     assert!(s.exec("ActivateBelt 1"));
     run(&mut s, 60);
     let w = in_hand(&mut s);
@@ -91,7 +83,7 @@ fn terrorist_and_spot_at(s: &mut Session, dist: f32) -> (u32, [f32; 3], f32) {
 
 #[test]
 fn the_riot_prod_hurts_what_it_touches() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let (target, spot, yaw) = terrorist_and_spot_at(&mut s, 45.0);
     s.teleport(spot, yaw);
     let health = |s: &mut Session| geti(s, target, "Health");
@@ -134,7 +126,7 @@ fn count_class(s: &mut Session, name: &str) -> usize {
 
 #[test]
 fn a_thrown_grenade_flies_and_explodes() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let (target, spot, yaw) = terrorist_and_spot_at(&mut s, 250.0);
     s.teleport(spot, yaw);
     let lam = give(&mut s, "WeaponLAM");
@@ -168,25 +160,18 @@ fn a_thrown_grenade_flies_and_explodes() {
     assert!(seen > 0 || after != before, "no grenade was thrown");
 }
 
-fn shot(s: &mut Session, r: &mut Option<dx_vk::renderer::Renderer>, name: &str) {
-    let img = s.render_vk(r, 800, 600).expect("vulkan render");
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/screenshots");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(name), dx_soft::png(img.width, img.height, &img.rgba)).unwrap();
-}
-
 /// Pictures of several weapons in hand, then the pistol while reloading; needs a Vulkan device.
 #[test]
 #[ignore]
 fn shots_of_weapons_in_hand() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let mut r = None;
     let p = s.player;
     for (class, name) in [("WeaponProd", "prod"), ("WeaponCrowbar", "crowbar"), ("WeaponAssaultGun", "assault"), ("WeaponAssaultShotgun", "shotgun"), ("WeaponSword", "sword"), ("WeaponLAM", "lam"), ("WeaponStealthPistol", "stealth")] {
         let w = give(&mut s, class);
         s.vm.call_by_name(p, "PutInHand", vec![Value::Obj(w)]).unwrap();
         run(&mut s, 45);
-        shot(&mut s, &mut r, &format!("s10_weapon_{name}.png"));
+        common::shot(&mut s, &mut r, &format!("s10_weapon_{name}.png"));
     }
     assert!(s.exec("ActivateBelt 1"));
     run(&mut s, 60);
@@ -194,7 +179,7 @@ fn shots_of_weapons_in_hand() {
     assert!(s.exec("ReloadWeapon"));
     for i in 0..4 {
         run(&mut s, 8);
-        shot(&mut s, &mut r, &format!("s10_reload_{i}.png"));
+        common::shot(&mut s, &mut r, &format!("s10_reload_{i}.png"));
     }
     r.take().unwrap().destroy();
 }
@@ -205,7 +190,7 @@ fn shots_of_weapons_in_hand() {
 /// weapon, nobody stamped), and a render viewport gives a band of the screen.
 #[test]
 fn render_overlays_draw_the_weapon_through_the_canvas() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let p = s.player;
     let w = give(&mut s, "WeaponPistol");
     s.vm.call_by_name(p, "PutInHand", vec![Value::Obj(w)]).unwrap();
@@ -268,7 +253,7 @@ fn face_a_troop(s: &mut Session) -> u32 {
 /// the weapon's `ThirdPersonMesh` at its `ThirdPersonScale`, at the hand, lit as the pawn. NPCs were drawn unarmed.
 #[test]
 fn npcs_hold_their_weapons_in_third_person() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let troop = face_a_troop(&mut s);
     run(&mut s, 3);
     let w = s.vm.op(troop, "Weapon");
@@ -291,13 +276,13 @@ fn npcs_hold_their_weapons_in_third_person() {
 #[test]
 #[ignore]
 fn shot_of_an_npc_holding_a_weapon() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     face_a_troop(&mut s);
     run(&mut s, 3);
     let mut r = None;
-    shot(&mut s, &mut r, "s19_npc_weapon.png");
+    common::shot(&mut s, &mut r, "s19_npc_weapon.png");
     run(&mut s, 60);
-    shot(&mut s, &mut r, "s19_npc_weapon_2s.png");
+    common::shot(&mut s, &mut r, "s19_npc_weapon_2s.png");
     r.take().unwrap().destroy();
 }
 
@@ -307,7 +292,7 @@ fn shot_of_an_npc_holding_a_weapon() {
 /// on every drawn frame (WORKLOG 3.186).
 #[test]
 fn the_item_in_hand_stays_fixed_in_the_view_during_mouse_look() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let p = s.player;
     let w = give(&mut s, "WeaponPistol");
     s.vm.call_by_name(p, "PutInHand", vec![Value::Obj(w)]).unwrap();
@@ -338,7 +323,7 @@ fn the_item_in_hand_stays_fixed_in_the_view_during_mouse_look() {
 /// drawn in front of the eye before, during and after it.
 #[test]
 fn the_item_in_hand_is_drawn_after_poison() {
-    let Some(s) = new_game() else { return };
+    let Some(s) = common::new_game(DT) else { return };
     poison_and_check(s);
 }
 
@@ -346,7 +331,7 @@ fn the_item_in_hand_is_drawn_after_poison() {
 /// a new one that reads it back from the player's settings.
 #[test]
 fn the_item_in_hand_is_drawn_after_poison_with_another_field_of_view() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     // the menu's own choice: its `SaveSetting` (as the Display screen's OK runs it)
     assert!(s.open_menu_screen("MenuScreenDisplay"));
     run(&mut s, 2);
@@ -375,7 +360,7 @@ fn the_item_in_hand_is_drawn_after_poison_with_another_field_of_view() {
     eprintln!("-- the session that set it");
     poison_and_check(s);
     eprintln!("-- a new session");
-    let s = new_game().unwrap();
+    let s = common::new_game(DT).unwrap();
     let fovs = |s: &mut Session| (s.vm.get_prop(s.player, "DefaultFOV", 0).ok(), s.vm.get_prop(s.player, "DesiredFOV", 0).ok(), s.vm.default_value_of("JCDentonMale", "DesiredFOV", 0));
     let mut s = s;
     eprintln!("instance DefaultFOV, DesiredFOV, class default DesiredFOV: {:?}", fovs(&mut s));
@@ -418,7 +403,7 @@ fn poison_and_check(mut s: Session) {
 /// The same with a real poison dart (`DartPoison`) fired at the player from a few metres in front.
 #[test]
 fn the_item_in_hand_is_drawn_after_a_poison_dart() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let p = s.player;
     let w = give(&mut s, "WeaponPistol");
     s.vm.call_by_name(p, "PutInHand", vec![Value::Obj(w)]).unwrap();
@@ -459,7 +444,7 @@ fn the_item_in_hand_is_drawn_after_a_poison_dart() {
 /// the drug effect's reset uses the class default (`Default.DesiredFOV`).
 #[test]
 fn the_item_in_hand_is_drawn_after_poison_in_a_game_saved_at_another_field_of_view() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     s.save_game(0, "fov 75").unwrap();
     let p = s.player;
     s.vm.call_by_name(p, "SetDesiredFOV", vec![Value::Float(95.0)]).unwrap();
@@ -482,7 +467,7 @@ fn the_item_in_hand_is_drawn_after_poison_in_a_game_saved_at_another_field_of_vi
 /// is drawn.
 #[test]
 fn nothing_in_hand_is_drawn_once_the_camera_is_behind_the_player() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let p = s.player;
     let w = give(&mut s, "WeaponPistol");
     s.vm.call_by_name(p, "PutInHand", vec![Value::Obj(w)]).unwrap();

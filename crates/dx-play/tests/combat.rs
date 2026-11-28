@@ -1,8 +1,9 @@
 //! The first mission's weapon: equip the pistol from the belt and fire it. Set `DEUSEX_DIR` to the game folder.
 
+mod common;
+
 use dx_input::key_code;
 use dx_play::Session;
-use std::path::PathBuf;
 use ue_vm::Value;
 
 const DT: f32 = 1.0 / 30.0;
@@ -13,18 +14,9 @@ fn run(s: &mut Session, frames: usize) {
     }
 }
 
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    run(&mut s, 5);
-    assert_eq!(s.map_name, "01_NYC_UNATCOIsland");
-    Some(s)
-}
-
 #[test]
 fn the_pistol_can_be_equipped_and_fired() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     s.issues.clear();
     s.vm.log.clear();
     assert!(s.exec("ActivateBelt 1"));
@@ -100,7 +92,7 @@ fn count_carcasses(s: &mut Session) -> usize {
 
 #[test]
 fn shooting_a_terrorist_hurts_it_and_it_reacts() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let (target, spot, yaw) = terrorist_and_firing_spot_at(&mut s, 150.0);
     aim_at_chest(&mut s, target, spot);
     s.teleport(spot, yaw);
@@ -122,7 +114,7 @@ fn shooting_a_terrorist_hurts_it_and_it_reacts() {
 
 #[test]
 fn a_dying_terrorist_leaves_a_carcass() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let (target, spot, yaw) = terrorist_and_firing_spot(&mut s);
     // a pawn's Health is recomputed from its body parts when it is hit
     for f in ["Health", "HealthHead", "HealthTorso", "HealthLegLeft", "HealthLegRight", "HealthArmLeft", "HealthArmRight"] {
@@ -151,7 +143,7 @@ fn a_dying_terrorist_leaves_a_carcass() {
 #[test]
 #[ignore]
 fn survey_effect_actors() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let (_target, spot, yaw) = terrorist_and_firing_spot(&mut s);
     s.teleport(spot, yaw);
     assert!(s.exec("ActivateBelt 1"));
@@ -181,7 +173,7 @@ fn survey_effect_actors() {
 #[test]
 #[ignore]
 fn survey_effect_classes() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let loc = s.vm.location(s.player);
     for name in ["Shadow", "SmokeTrail", "Spark", "MuzzleFlash", "BulletHole", "BloodSplat", "RockChip", "Tracer", "ShellCasing", "FleshFragment", "WoodFragment", "Rockchip", "ParticleGenerator", "SpoofedExplosion", "ExplosionLight"] {
         let Some(c) = s.vm.reg.class_by_name(name) else { eprintln!("{name}: no class"); continue };
@@ -192,24 +184,17 @@ fn survey_effect_classes() {
     }
 }
 
-fn shot(s: &mut Session, r: &mut Option<dx_vk::renderer::Renderer>, name: &str) {
-    let img = s.render_vk(r, 800, 600).expect("vulkan render");
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/screenshots");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(name), dx_soft::png(img.width, img.height, &img.rgba)).unwrap();
-}
-
 /// Pictures of a firefight for a human to look at (`../out/screenshots/s9_fire_*.png`); needs a Vulkan device.
 #[test]
 #[ignore]
 fn shots_of_the_firefight() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let (_target, spot, yaw) = terrorist_and_firing_spot_at(&mut s, 130.0);
     s.teleport(spot, yaw);
     let mut r = None;
     assert!(s.exec("ActivateBelt 1"));
     run(&mut s, 60);
-    shot(&mut s, &mut r, "s9_fire_0_idle.png");
+    common::shot(&mut s, &mut r, "s9_fire_0_idle.png");
     s.input.key(key_code("LeftMouse").unwrap(), true);
     for i in 1..=8 {
         run(&mut s, 1);
@@ -217,11 +202,11 @@ fn shots_of_the_firefight() {
         for d in s.actor_draws(&cam).iter().filter(|d| !d.overlay && (d.mesh.contains("Blood") || d.mesh.contains("Tracer") || d.sprite.is_some() || d.mesh.contains("FlatFX"))) {
             eprintln!("f{i} {} sprite {:?} at {:?} scale {} style {} glow {} frames {} {} {}", d.mesh, d.sprite, d.location, d.scale, d.style, d.glow, d.frame_a, d.frame_b, d.blend);
         }
-        shot(&mut s, &mut r, &format!("s9_fire_{i}.png"));
+        common::shot(&mut s, &mut r, &format!("s9_fire_{i}.png"));
     }
     s.input.key(key_code("LeftMouse").unwrap(), false);
     run(&mut s, 30);
-    shot(&mut s, &mut r, "s9_fire_5_after.png");
+    common::shot(&mut s, &mut r, "s9_fire_5_after.png");
     r.take().unwrap().destroy();
 }
 
@@ -251,7 +236,7 @@ fn face_nearest_wall(s: &mut Session) {
 #[test]
 #[ignore]
 fn shots_of_wall_hits() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     face_nearest_wall(&mut s);
     let mut r = None;
     assert!(s.exec("ActivateBelt 1"));
@@ -266,14 +251,14 @@ fn shots_of_wall_hits() {
         for d in s.actor_draws(&cam).iter().filter(|d| !d.overlay && (d.sprite.is_some() || d.mesh.contains("FlatFX") || d.mesh.contains("Tracer"))) {
             eprintln!("f{i} {} {:?} at {:?} scale {} style {} glow {}", d.mesh, d.sprite, d.location, d.scale, d.style, d.glow);
         }
-        shot(&mut s, &mut r, &format!("s9_wall_{i}.png"));
+        common::shot(&mut s, &mut r, &format!("s9_wall_{i}.png"));
     }
     r.take().unwrap().destroy();
 }
 
 #[test]
 fn a_bullet_hole_stays_on_the_wall() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     // the shots draw the terrorists' fire: the view must stay where it is for the half minute
     let all = s.vm.name_value("All");
     let p = s.player;
@@ -328,7 +313,7 @@ fn a_bullet_hole_stays_on_the_wall() {
 /// raises its agitation to 0.5, and a fearful pawn flees), so it is hit twice, the agitation check timer (1.5 s) apart.
 #[test]
 fn a_hurt_trooper_fights_back() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let tc = s.vm.reg.class_by_name("UNATCOTroop").unwrap();
     let target = s.vm.live_actors().into_iter().find(|&a| s.vm.class_of(a).map(|c| s.vm.is_a(c, tc)).unwrap_or(false)).unwrap();
     let p = s.player;
@@ -398,7 +383,7 @@ fn a_hurt_trooper_fights_back() {
 /// and stamps its proxy) it spews particles that are drawn as the generator's proxy, one per live particle.
 #[test]
 fn a_particle_generator_spews_particles_that_are_drawn() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let cam = s.camera();
     let yaw = (cam.yaw & 0xFFFF) as f32 * std::f32::consts::TAU / 65536.0;
     let at = [cam.pos[0] + yaw.cos() * 300.0, cam.pos[1] + yaw.sin() * 300.0, cam.pos[2]];
@@ -422,14 +407,13 @@ fn a_particle_generator_spews_particles_that_are_drawn() {
     assert!(s.vm.fp(proxy, "LastRenderTime") > 0.0, "the proxy was never stamped as rendered");
 }
 
-
 /// A poison barrel broken by the player's first shot fills the place with gas that belongs to the player, so the
 /// people in it are hurt and react: pain, anger or flight (`ScriptedPawn.ReactToInjury` needs an instigator). In the
 /// original the gas belonged to nobody (`Barrel1.TakeDamage` hands its clouds the barrel's `Instigator` before
 /// `Super.TakeDamage` sets it), so nobody reacted; Aerugo repairs that (`Vm::port_repair`).
 #[test]
 fn people_in_a_poison_barrels_gas_are_hurt_and_react() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let tc = s.vm.reg.class_by_name("Terrorist").unwrap();
     let t = s.vm.live_actors().into_iter().find(|&a| s.vm.class_of(a).map(|c| s.vm.is_a(c, tc)).unwrap_or(false)).unwrap();
     let loc = s.vm.location(t);

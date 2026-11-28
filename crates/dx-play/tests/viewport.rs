@@ -1,21 +1,12 @@
 //! Viewport windows (3D views inside the window system). Set `DEUSEX_DIR` to the game folder.
 
+mod common;
+
 use dx_play::Session;
 use std::path::PathBuf;
 use ue_vm::Value;
 
 const DT: f32 = 1.0 / 30.0;
-
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    for _ in 0..5 {
-        s.step_bound(DT);
-    }
-    assert_eq!(s.map_name, "01_NYC_UNATCOIsland");
-    Some(s)
-}
 
 /// A viewport window of 200x150 at (20, 20) looking from `pos` with `yaw`, child of the root window.
 fn add_viewport(s: &mut Session, pos: [f32; 3], yaw: i32) -> u32 {
@@ -36,7 +27,7 @@ fn add_viewport(s: &mut Session, pos: [f32; 3], yaw: i32) -> u32 {
 
 #[test]
 fn a_viewport_window_hands_its_camera_to_the_renderer() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let p = s.player_location();
     let win = add_viewport(&mut s, [p[0] + 100.0, p[1], p[2] + 50.0], 32768);
     s.vm.call_by_name(win, "SetFOVAngle", vec![Value::Float(70.0)]).unwrap();
@@ -56,7 +47,7 @@ fn a_viewport_window_hands_its_camera_to_the_renderer() {
 
 #[test]
 fn a_viewport_follows_an_actor_and_survives_its_destruction() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let p = s.player_location();
     let win = add_viewport(&mut s, p, 0);
     // look out of a spawned actor, then destroy it: the view stays where it was
@@ -93,7 +84,7 @@ fn shot(s: &mut Session, r: &mut Option<dx_vk::renderer::Renderer>, name: &str) 
 #[test]
 #[ignore]
 fn shots_of_a_viewport_window() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let cam = s.camera();
     let ang = |u: i32| (u & 0xFFFF) as f32 * std::f32::consts::TAU / 65536.0;
     let (sy, cy) = ang(cam.yaw).sin_cos();
@@ -133,7 +124,7 @@ fn open_security_screen(s: &mut Session) -> Option<u32> {
 
 #[test]
 fn the_security_computer_shows_camera_views() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     s.vm.log.clear();
     let comp = open_security_screen(&mut s).expect("no security computer on the map");
     run(&mut s, 5);
@@ -165,7 +156,7 @@ fn the_security_computer_shows_camera_views() {
 #[test]
 #[ignore]
 fn shots_of_the_security_computer() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     open_security_screen(&mut s).expect("no security computer");
     run(&mut s, 5);
     let mut r = None;
@@ -178,7 +169,7 @@ fn shots_of_the_security_computer() {
 /// `view width * DrawScale * 0.2` wide (the frame's own width).
 #[test]
 fn a_viewport_window_draws_its_coronas() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     for _ in 0..25 {
         s.step_bound(DT);
     }
@@ -205,7 +196,7 @@ fn a_viewport_window_draws_its_coronas() {
 #[test]
 #[ignore]
 fn shot_of_a_corona_in_a_viewport_window() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 25);
     let (l, _) = *s.coronas().first().expect("the dock lamp's corona");
     let lp = s.vm.location(l);
@@ -227,7 +218,7 @@ fn shot_of_a_corona_in_a_viewport_window() {
 /// the main frame's do not.
 #[test]
 fn a_viewport_window_draws_movers_from_its_own_pass() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let mover = s.vm.reg.class_by_name("DeusExMover").unwrap();
     let doors: Vec<u32> = s.vm.live_actors().into_iter().filter(|&a| s.vm.class_of(a).map(|c| s.vm.is_a(c, mover)).unwrap_or(false)).collect();
     let mut checked = 0;
@@ -278,7 +269,7 @@ fn a_viewport_window_draws_movers_from_its_own_pass() {
 /// multiplier and render offset); behind the eye the root answers its frame's centre and false.
 #[test]
 fn windows_project_world_points_through_their_master_frames() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     s.ui_quads(800, 600);
     let cam = s.render_camera();
     let at = |c: &dx_soft::Camera, f: f32, r: f32, d: f32| -> [f32; 3] {
@@ -342,7 +333,7 @@ fn a_camera_view_draws_the_room_it_looks_into() {
     r.take().unwrap().destroy();
     let views = s.ui_subviews();
     assert_eq!(views.len(), 3, "three cameras");
-    let (rect, cam) = (views[0].rect, views[0].cam.clone());
+    let (rect, cam) = (views[0].rect, views[0].cam);
     let lum = |rgba: &[u8], w: u32, x0: u32, y0: u32, x1: u32, y1: u32| {
         let mut sum = 0.0;
         for y in y0..y1 {

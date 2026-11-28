@@ -53,7 +53,7 @@ fn lerp(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
 
 /// Blends two rotator components the short way round (65536 units per turn).
 fn lerp_angle(a: i32, b: i32, t: f32) -> i32 {
-    let d = ((b.wrapping_sub(a) & 0xFFFF) as i32 + 32768) % 65536 - 32768;
+    let d = ((b.wrapping_sub(a) & 0xFFFF) + 32768) % 65536 - 32768;
     a.wrapping_add((d as f32 * t) as i32)
 }
 

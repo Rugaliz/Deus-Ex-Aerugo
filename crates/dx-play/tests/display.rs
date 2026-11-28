@@ -1,5 +1,7 @@
 //! Resolutions and aspect ratios: the game's Display menu lists and switches resolutions through the console commands
 //! the port answers (`display.rs`), and the game draws at 4:3 to 32:9. Set `DEUSEX_DIR` to the game folder.
+mod common;
+
 use dx_play::display::resolution_list;
 use dx_play::Session;
 use std::path::PathBuf;
@@ -33,21 +35,11 @@ fn find_window(s: &mut Session, w: u32, class: &str) -> u32 {
     0
 }
 
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    for _ in 0..5 {
-        s.step_bound(DT);
-    }
-    Some(s)
-}
-
 /// The Display menu's resolution choice lists what `GetRes` answers (for a 5120x1440 display) and selects the current
 /// resolution; saving the menu asks for the new one with `SetRes`.
 #[test]
 fn the_display_menu_lists_and_sets_resolutions() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let modes = resolution_list((5120, 1440), &[(5120, 1440), (2560, 1440)]);
     {
         let mut d = s.display.borrow_mut();
@@ -80,7 +72,7 @@ fn the_display_menu_lists_and_sets_resolutions() {
 #[test]
 #[ignore]
 fn shots_at_every_aspect_ratio() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     s.display.borrow_mut().modes = resolution_list((3840, 2160), &[]);
     let mut r = None;
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/screenshots");
@@ -105,7 +97,7 @@ fn shots_at_every_aspect_ratio() {
 /// the sensitivity, and the brightness the Brightness screen saves.
 #[test]
 fn the_port_menus_set_what_the_host_reads() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let choices = |s: &mut Session, screen: &str| -> Vec<(String, u32)> {
         assert!(s.open_menu_screen(screen), "{screen}");
         s.step_bound(DT);
@@ -281,7 +273,7 @@ fn the_main_menu_greys_out_multiplayer() {
 /// window: the original's text, then a section for Deus Ex Aerugo, then the team photo that ends them.
 #[test]
 fn the_credits_end_with_a_section_for_aerugo() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let p = s.player;
     s.vm.call_by_name(p, "ShowCredits", vec![Value::Bool(false)]).unwrap();
     s.step_bound(DT);
@@ -314,7 +306,7 @@ fn the_credits_end_with_a_section_for_aerugo() {
 #[test]
 #[ignore]
 fn shot_of_the_aerugo_credits() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let p = s.player;
     s.vm.call_by_name(p, "ShowCredits", vec![Value::Bool(false)]).unwrap();
     s.step_bound(DT);

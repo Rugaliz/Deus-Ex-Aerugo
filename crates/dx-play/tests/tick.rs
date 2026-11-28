@@ -1,6 +1,8 @@
 //! The frame as `ULevel::Tick` runs it: players-only ticks, actors spawned during a frame, the player's slot. Set
 //! `DEUSEX_DIR` to the game folder.
 
+mod common;
+
 use dx_play::{Input, Session};
 use std::path::PathBuf;
 use ue_vm::Value;
@@ -13,15 +15,6 @@ fn run(s: &mut Session, frames: usize) {
     }
 }
 
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    run(&mut s, 5);
-    assert_eq!(s.map_name, "01_NYC_UNATCOIsland");
-    Some(s)
-}
-
 fn pawns(s: &mut Session) -> Vec<u32> {
     let c = s.vm.reg.class_by_name("ScriptedPawn").unwrap();
     s.vm.live_actors().into_iter().filter(|&a| s.vm.class_of(a).map(|k| s.vm.is_a(k, c)).unwrap_or(false)).collect()
@@ -31,7 +24,7 @@ fn pawns(s: &mut Session) -> Vec<u32> {
 /// physics); switched off, the NPCs go on.
 #[test]
 fn players_only_freezes_everyone_but_the_player() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 60);
     let level = s.vm.level;
     s.vm.set_prop(level, "bPlayersOnly", 0, Value::Bool(true)).unwrap();
@@ -69,7 +62,7 @@ fn players_only_freezes_everyone_but_the_player() {
 /// they tick only on the frames where the level's toggle matches the level's unchanging `bTicked`: every other frame.
 #[test]
 fn actors_spawned_during_a_frame_tick_in_it() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     // a hostile terrorist that attacks the player on sight: its misses leave bullet holes (level-owned)
     let tc = s.vm.reg.class_by_name("Terrorist").unwrap();
     let target = s.vm.live_actors().into_iter().find(|&a| s.vm.class_of(a).map(|c| s.vm.is_a(c, tc)).unwrap_or(false)).unwrap();
@@ -167,7 +160,7 @@ fn a_fresh_level_starts_at_time_zero_with_everyone_unseen() {
 /// draw sort panicked (user report). Such actors are now left out of drawing, lighting and the mixer.
 #[test]
 fn actors_at_nan_positions_are_not_drawn_and_do_not_crash() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let mixer = std::sync::Arc::new(std::sync::Mutex::new(dx_audio::Mixer::new(44100)));
     s.attach_audio(mixer.clone());
     // put a visible actor near the player at NaN, and give it a light and a sound
@@ -207,7 +200,7 @@ fn actors_at_nan_positions_are_not_drawn_and_do_not_crash() {
 /// spot it is drawn and stamped. Zones seen include the camera zone.
 #[test]
 fn actors_behind_walls_are_not_rendered() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 10);
     let eye_h = s.vm.get_prop(s.player, "BaseEyeHeight", 0).unwrap().as_f32().unwrap();
     let sp = s.vm.reg.class_by_name("ScriptedPawn").unwrap();

@@ -248,11 +248,6 @@ impl Audio {
         self.channels.iter().find(|c| c.actor == actor && is_ambient(c.id)).map(|c| (1.0 - (c.occlusion as f64 + c.occlusion as f64)).max(0.33) as f32)
     }
 
-    /// Whether an actor's ambient sound holds a channel (tests).
-    pub fn ambient_playing(&self, actor: u32) -> bool {
-        self.channels.iter().any(|c| c.actor == actor && is_ambient(c.id))
-    }
-
     /// Call once per drawn frame (`UGalaxyAudioSubsystem::Update` 10609510 with the camera's frame): the requests
     /// the scripts made reach `PlaySound`/`StopSoundId` first, then the ambient passes, the per-channel pass and
     /// the music.

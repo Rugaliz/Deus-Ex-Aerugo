@@ -1,21 +1,11 @@
 //! Conversations on Liberty Island. Set `DEUSEX_DIR` to the game folder.
 
+mod common;
+
 use dx_play::Session;
-use std::path::PathBuf;
 use ue_vm::Value;
 
 const DT: f32 = 1.0 / 30.0;
-
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    for _ in 0..5 {
-        s.step_bound(DT);
-    }
-    assert_eq!(s.map_name, "01_NYC_UNATCOIsland");
-    Some(s)
-}
 
 fn text(v: Result<Value, ue_vm::VmError>) -> String {
     match v {
@@ -27,7 +17,7 @@ fn text(v: Result<Value, ue_vm::VmError>) -> String {
 
 #[test]
 fn actors_get_their_conversations() {
-    let Some(s) = new_game() else { return };
+    let Some(s) = common::new_game(DT) else { return };
     let s = s;
     let mut bound = 0;
     let mut sample = Vec::new();
@@ -99,7 +89,7 @@ fn current_event_text(s: &mut Session) -> String {
 /// line is spoken (voice line played, text shown), and after its length the next line follows.
 #[test]
 fn frobbing_paul_plays_his_conversation() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let paul = frob_paul(&mut s);
     for _ in 0..15 {
         s.step_bound(DT);
@@ -121,7 +111,7 @@ fn frobbing_paul_plays_his_conversation() {
 /// aborts it (`ConPlayBase.ActorDestroyed`).
 #[test]
 fn destroying_a_cast_member_ends_the_conversation() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let paul = frob_paul(&mut s);
     for _ in 0..15 {
         s.step_bound(DT);
@@ -145,7 +135,7 @@ fn destroying_a_cast_member_ends_the_conversation() {
 #[test]
 #[ignore]
 fn paul_conversation_ends() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let paul = frob_paul(&mut s);
     let left = dx_input::key_code("LeftMouse").unwrap();
     let mut clicked = false;
@@ -176,18 +166,11 @@ fn paul_conversation_ends() {
     panic!("the conversation never ended (clicked: {clicked})");
 }
 
-fn shot(s: &mut Session, r: &mut Option<dx_vk::renderer::Renderer>, name: &str) {
-    let img = s.render_vk(r, 800, 600).expect("vulkan render");
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/screenshots");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(name), dx_soft::png(img.width, img.height, &img.rgba)).unwrap();
-}
-
 /// Pictures of the first seconds of Paul's conversation (`../out/screenshots/s10_con_*.png`); needs a Vulkan device.
 #[test]
 #[ignore]
 fn shots_of_a_conversation() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let paul = actor_of(&mut s, "PaulDenton");
     stand_before(&mut s, paul, 60.0);
     for _ in 0..10 {
@@ -201,7 +184,7 @@ fn shots_of_a_conversation() {
         for _ in 0..90 {
             s.step_bound(DT);
         }
-        shot(&mut s, &mut r, &format!("s10_con_{i}.png"));
+        common::shot(&mut s, &mut r, &format!("s10_con_{i}.png"));
     }
     r.take().unwrap().destroy();
 }
@@ -209,7 +192,7 @@ fn shots_of_a_conversation() {
 #[test]
 #[ignore]
 fn tick_speed() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let t = std::time::Instant::now();
     for _ in 0..300 {
         s.step_bound(DT);
@@ -230,20 +213,20 @@ fn tick_speed() {
 #[test]
 #[ignore]
 fn shot_of_the_choice() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let _ = frob_paul(&mut s);
     for _ in 0..30 * 52 {
         s.step_bound(DT);
     }
     let mut r = None;
-    shot(&mut s, &mut r, "s10_choice.png");
+    common::shot(&mut s, &mut r, "s10_choice.png");
     r.take().unwrap().destroy();
 }
 
 #[test]
 #[ignore]
 fn survey_shadow() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     for _ in 0..30 { s.step_bound(DT); }
     let c = s.vm.reg.class_by_name("Shadow").unwrap();
     let a = s.vm.live_actors().into_iter().find(|&a| s.vm.class_of(a) == Some(c)).unwrap();
@@ -254,7 +237,7 @@ fn survey_shadow() {
 #[test]
 #[ignore]
 fn survey_shadow_texture() {
-    let Some(s) = new_game() else { return };
+    let Some(s) = common::new_game(DT) else { return };
     let p = "DeusExItems.Skins.FlatFXTex40";
     let mips = s.view.texture_mips_by_path(p).unwrap();
     let (w, h, px) = &mips[0];
@@ -265,7 +248,7 @@ fn survey_shadow_texture() {
 #[test]
 #[ignore]
 fn survey_mission_start() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     s.issues.clear();
     s.vm.log.clear();
     for sec in 0..40 {
@@ -303,14 +286,14 @@ fn list_datalinks(s: &mut Session) -> Vec<(String, bool)> {
 #[test]
 #[ignore]
 fn survey_datalinks() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     for (n, f) in list_datalinks(&mut s) { eprintln!("DL {n} flagRefs {f}"); }
 }
 
 #[test]
 #[ignore]
 fn shots_of_a_datalink() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     for _ in 0..30 { s.step_bound(DT); }
     s.issues.clear();
     let r = s.vm.call_by_name(s.player, "StartDataLinkTransmission", vec![Value::Str("DL_StartGame".into()), Value::Obj(0)]);
@@ -320,7 +303,7 @@ fn shots_of_a_datalink() {
         for _ in 0..90 { s.step_bound(DT); }
         let dl = match s.vm.get_prop(s.player, "dataLinkPlay", 0) { Ok(Value::Obj(o)) => o, _ => 0 };
         eprintln!("t+{}s dataLinkPlay {dl}", i * 3 + 3);
-        shot(&mut s, &mut rd, &format!("s11_dl_{i}.png"));
+        common::shot(&mut s, &mut rd, &format!("s11_dl_{i}.png"));
     }
     for i in s.issues.iter().filter(|i| !i.error.contains("InStasis")).take(10) { eprintln!("issue {} {}: {}", i.class, i.event, i.error); }
     rd.take().unwrap().destroy();
@@ -330,7 +313,7 @@ fn shots_of_a_datalink() {
 /// typewriter display runs, and the transmission ends by itself.
 #[test]
 fn a_datalink_plays_and_ends() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     for _ in 0..30 {
         s.step_bound(DT);
     }
@@ -358,7 +341,7 @@ fn a_datalink_plays_and_ends() {
 #[test]
 #[ignore]
 fn survey_datalink_triggers() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let me = s.player_location();
     eprintln!("player {me:?}");
     let c = s.vm.reg.class_by_name("DataLinkTrigger").unwrap();
@@ -373,7 +356,7 @@ fn survey_datalink_triggers() {
 /// Walking into the start-of-game trigger volume makes the first DataLink play, as in the original game.
 #[test]
 fn touching_a_datalink_trigger_starts_the_transmission() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     for _ in 0..30 {
         s.step_bound(DT);
     }
@@ -400,7 +383,7 @@ fn touching_a_datalink_trigger_starts_the_transmission() {
 #[test]
 #[ignore]
 fn survey_player_flags() {
-    let Some(s) = new_game() else { return };
+    let Some(s) = common::new_game(DT) else { return };
     for f in ["AugmentationSystem", "SkillSystem", "conPlay", "flagBase", "bCollideActors", "bBlockActors", "bBlockPlayers", "bCollideWorld", "bProjTarget", "CollisionRadius", "CollisionHeight"] {
         eprintln!("player {f}: {:?}", s.vm.get_prop(s.player, f, 0));
     }
@@ -410,7 +393,7 @@ fn survey_player_flags() {
 /// augmentation system the new pawn made for itself, and every move then logged "Accessed None").
 #[test]
 fn the_new_game_player_has_its_subsystems() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     for f in ["AugmentationSystem", "SkillSystem", "flagBase"] {
         let live = matches!(s.vm.get_prop(s.player, f, 0), Ok(Value::Obj(o)) if s.vm.is_live(o));
         assert!(live, "{f} is not live");
@@ -425,7 +408,7 @@ fn the_new_game_player_has_its_subsystems() {
 #[test]
 #[ignore]
 fn survey_transient_props() {
-    let Some(s) = new_game() else { return };
+    let Some(s) = common::new_game(DT) else { return };
     let c = s.vm.reg.class_by_name("JCDentonMale").unwrap();
     for p in s.vm.reg.all_props(c) {
         if p.flags & 0x2000 != 0 {
@@ -438,7 +421,7 @@ fn survey_transient_props() {
 #[test]
 #[ignore]
 fn probe_frob_target_while_approaching_paul() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let paul = actor_of(&mut s, "PaulDenton");
     stand_before(&mut s, paul, 300.0);
     for pitch_deg in [0.0f32, -10.0, -20.0] {
@@ -477,7 +460,7 @@ fn probe_frob_target_while_approaching_paul() {
 #[test]
 #[ignore]
 fn print_a_spot_before_paul() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let paul = actor_of(&mut s, "PaulDenton");
     stand_before(&mut s, paul, 70.0);
     eprintln!("SPOT {:?} yaw {} paul {:?}", s.player_location(), s.yaw as f32 * 360.0 / 65536.0, s.vm.location(paul));
@@ -486,7 +469,7 @@ fn print_a_spot_before_paul() {
 /// Paul's first line is heard: the voice (an MP3 of a `ConAudio` package) reaches the mixer and makes sound.
 #[test]
 fn pauls_voice_is_heard() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let mixer = std::sync::Arc::new(std::sync::Mutex::new(dx_audio::Mixer::new(44100)));
     s.attach_audio(mixer.clone());
     mixer.lock().unwrap().stop_music();
@@ -531,7 +514,7 @@ fn pauls_voice_is_heard() {
 /// A trooper's idle bark (as `ScriptedPawn.PlayIdleSound` asks for it) is spoken when the player is near.
 #[test]
 fn a_trooper_barks_when_the_player_is_near() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let trooper = actor_of(&mut s, "UNATCOTroop");
     stand_before(&mut s, trooper, 100.0);
     s.step_bound(DT);
@@ -552,7 +535,7 @@ fn a_trooper_barks_when_the_player_is_near() {
 /// constant-bit-rate MP3s of the game that agrees with counting the frames.
 #[test]
 fn speech_length_is_the_engines_estimate() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     frob_paul(&mut s);
     let mut seen = std::collections::BTreeSet::new();
     for _ in 0..30 * 30 {
@@ -579,7 +562,7 @@ fn speech_length_is_the_engines_estimate() {
 /// `nextPhoneme`, and `LipSynch` puts the matching mouth animations into blend channel 0.
 #[test]
 fn pauls_mouth_follows_his_voice() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let mixer = std::sync::Arc::new(std::sync::Mutex::new(dx_audio::Mixer::new(44100)));
     s.attach_audio(mixer.clone());
     mixer.lock().unwrap().stop_music();
@@ -610,7 +593,7 @@ fn pauls_mouth_follows_his_voice() {
 /// lip sync in channel 0 when audio runs) that change over time.
 #[test]
 fn a_talking_pawn_draws_blend_poses() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let paul = frob_paul(&mut s);
     let mut seen = std::collections::HashSet::new();
     for _ in 0..300 {
@@ -630,7 +613,7 @@ fn a_talking_pawn_draws_blend_poses() {
 /// sequence is drawn with his previous frames first, then more and more of the new sequence's first frame.
 #[test]
 fn a_tween_starts_from_the_drawn_pose() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let paul = actor_of(&mut s, "PaulDenton");
     for _ in 0..5 {
         s.step_bound(DT);
@@ -668,7 +651,7 @@ fn a_tween_starts_from_the_drawn_pose() {
 /// +dt per frame up to 0.5, level `max(1 - 2 * occlusion, 0.33)`), and comes back the same way in the open.
 #[test]
 fn sounds_behind_walls_are_occluded() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let mixer = std::sync::Arc::new(std::sync::Mutex::new(dx_audio::Mixer::new(44100)));
     s.attach_audio(mixer.clone());
     mixer.lock().unwrap().stop_music();
@@ -760,7 +743,7 @@ fn choice_window(s: &mut Session) -> Option<(u32, i32)> {
 #[test]
 #[ignore]
 fn a_number_key_picks_a_conversation_choice() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let paul = frob_paul(&mut s);
     let mut picked = None;
     for sec in 0..150 {

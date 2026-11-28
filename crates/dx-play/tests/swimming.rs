@@ -1,8 +1,9 @@
 //! The player in water: entering, swimming and surfacing. Set `DEUSEX_DIR` to the game folder.
 
+mod common;
+
 use dx_input::key_code;
 use dx_play::Session;
-use std::path::PathBuf;
 use ue_vm::Value;
 
 const DT: f32 = 1.0 / 30.0;
@@ -13,15 +14,6 @@ fn run(s: &mut Session, frames: usize) {
     for _ in 0..frames {
         s.step_bound(DT);
     }
-}
-
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    run(&mut s, 5);
-    assert_eq!(s.map_name, "01_NYC_UNATCOIsland");
-    Some(s)
 }
 
 fn physics(s: &mut Session) -> u8 {
@@ -69,7 +61,7 @@ fn spot_above_water(s: &mut Session) -> ([f32; 3], f32) {
 
 #[test]
 fn the_player_swims_in_water() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let (spot, surface) = spot_above_water(&mut s);
     eprintln!("water surface at z {surface:.0} below {spot:?}");
     s.teleport(spot, 0.0);

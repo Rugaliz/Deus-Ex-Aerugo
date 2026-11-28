@@ -4,6 +4,8 @@
 //! logs `TRAVEL|<step>|<what>|<value>` at each arrival. `probe/expected_travel.txt` is the original's log
 //! (`scripts/probe.sh travel` in the archive). Set `DEUSEX_DIR`.
 
+mod common;
+
 use dx_play::Session;
 use std::path::{Path, PathBuf};
 
@@ -58,19 +60,6 @@ fn link_tree(game: &Path, dir: &Path) {
 }
 
 /// Takes the tree down again: only its links (never what they point to) and the files written here.
-fn unlink_tree(dir: &Path) {
-    for sub in [dir.join("System"), dir.to_path_buf()] {
-        for e in std::fs::read_dir(&sub).into_iter().flatten().flatten() {
-            if e.path().symlink_metadata().map(|m| m.file_type().is_symlink()).unwrap_or(false) {
-                let _ = std::fs::remove_file(e.path());
-            }
-        }
-    }
-    for f in ["System/DeusEx.ini", "System/DXProbe.ini", "System/DXProbe.u"] {
-        let _ = std::fs::remove_file(dir.join(f));
-    }
-}
-
 /// The `TRAVEL|` lines of a log; a value with a newline goes on in the next log line, which the original's log
 /// (and so the expected file) does not show as part of it.
 fn travel_lines<'a>(log: impl Iterator<Item = &'a str>) -> Vec<String> {
@@ -103,7 +92,7 @@ fn a_level_change_and_back_carries_and_keeps_what_the_original_does() {
     if port.is_empty() {
         let tail: Vec<&String> = s.vm.log.iter().rev().take(15).collect();
         let issues: Vec<String> = s.issues.iter().take(8).map(|i| format!("{} {}: {}", i.class, i.event, i.error)).collect();
-        unlink_tree(&tree);
+        common::unlink_tree(&tree);
         let p = s.player;
         let fb = s.vm.get_prop(p, "flagBase", 0);
         let pl = s.vm.get_prop(p, "Player", 0);
@@ -125,6 +114,6 @@ fn a_level_change_and_back_carries_and_keeps_what_the_original_does() {
             diffs.push(format!("{i}: original {a:?}\n   port     {b:?}"));
         }
     }
-    unlink_tree(&tree);
+    common::unlink_tree(&tree);
     assert!(diffs.is_empty(), "{} lines differ (of {} / {}):\n{}", diffs.len(), original.len(), port.len(), diffs.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
 }

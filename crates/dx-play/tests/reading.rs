@@ -1,5 +1,7 @@
 //! Reading texts in the game: datacubes, books and newspapers through `DeusExTextParser`. Set `DEUSEX_DIR` to the game folder.
 
+mod common;
+
 use dx_play::Session;
 use std::path::PathBuf;
 use ue_vm::Value;
@@ -10,15 +12,6 @@ fn run(s: &mut Session, frames: usize) {
     for _ in 0..frames {
         s.step_bound(DT);
     }
-}
-
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    run(&mut s, 5);
-    assert_eq!(s.map_name, "01_NYC_UNATCOIsland");
-    Some(s)
 }
 
 fn obj(s: &mut Session, o: u32, name: &str) -> u32 {
@@ -72,7 +65,7 @@ fn plain_words(raw: &str) -> Vec<String> {
 
 #[test]
 fn a_datacube_shows_its_text_and_stores_a_note() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let cube_class = s.vm.reg.class_by_name("DataCube").unwrap();
     let p = s.player_location();
     let mut cubes: Vec<(f32, u32)> = s
@@ -239,25 +232,18 @@ fn a_computer_lists_and_shows_emails() {
     assert!(checked > 0, "no personal computer with email in UNATCO HQ");
 }
 
-fn shot(s: &mut Session, r: &mut Option<dx_vk::renderer::Renderer>, name: &str) {
-    let img = s.render_vk(r, 800, 600).expect("vulkan render");
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/screenshots");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(name), dx_soft::png(img.width, img.height, &img.rgba)).unwrap();
-}
-
 /// Pictures of a datacube's text on the HUD and of an email on a computer; needs a Vulkan device.
 #[test]
 #[ignore]
 fn shots_of_reading() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let cube_class = s.vm.reg.class_by_name("DataCube").unwrap();
     let cube = s.vm.live_actors().into_iter().find(|&a| s.vm.class_of(a).map(|c| s.vm.is_a(c, cube_class)).unwrap_or(false)).unwrap();
     let player = s.player;
     s.vm.call_by_name(cube, "Frob", vec![Value::Obj(player), Value::Obj(0)]).unwrap();
     let mut r = None;
     s.ui_quads(800, 600);
-    shot(&mut s, &mut r, "s12_datacube.png");
+    common::shot(&mut s, &mut r, "s12_datacube.png");
     r.take().unwrap().destroy();
 
     let g = PathBuf::from(std::env::var_os("DEUSEX_DIR").unwrap());
@@ -284,7 +270,7 @@ fn shots_of_reading() {
     run(&mut s, 3);
     let mut r = None;
     s.ui_quads(800, 600);
-    shot(&mut s, &mut r, "s12_email.png");
+    common::shot(&mut s, &mut r, "s12_email.png");
     r.take().unwrap().destroy();
 }
 

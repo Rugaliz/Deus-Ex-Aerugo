@@ -38,7 +38,7 @@ fn click_text(s: &mut Session, text: &str) -> bool {
     let root = s.vm.ui_root(s.player);
     let mut stack = vec![root];
     while let Some(w) = stack.pop() {
-        let t = matches!(s.vm.get_prop(w, "buttonText", 0), Ok(Value::Str(ref b)) if b.replace('|', "").replace('&', "").eq_ignore_ascii_case(text));
+        let t = matches!(s.vm.get_prop(w, "buttonText", 0), Ok(Value::Str(ref b)) if b.replace(['|', '&'], "").eq_ignore_ascii_case(text));
         let visible = matches!(s.vm.get_prop(w, "bIsVisible", 0), Ok(Value::Bool(true)));
         if t && visible {
             let (ox, oy) = s.vm.ui_window_origin(w);

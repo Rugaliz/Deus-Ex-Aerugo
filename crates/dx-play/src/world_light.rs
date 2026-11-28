@@ -8,13 +8,16 @@ use crate::Session;
 use dx_light::manager::{self, Illumination};
 use std::collections::{HashMap, HashSet};
 
+/// A surface's stored light: its index into `Model::lights` and the range of its shadow bits in `Model::light_bits`.
+type StoredLight = (usize, Option<(usize, usize)>);
+
 pub struct WorldLight {
     pkg: usize,
     lighting: dx_light::MapLighting,
     maps: dx_light::Lightmaps,
     cache: HashMap<(usize, usize), Option<Illumination>>,
     /// Per surface: its stored light list (index into `Model::lights`, range of its shadow bits in `Model::light_bits`).
-    lists: HashMap<usize, Vec<(usize, Option<(usize, usize)>)>>,
+    lists: HashMap<usize, Vec<StoredLight>>,
     /// Surfaces whose atlas texels differ from the static map (to restore them when their lights stop).
     changed: HashSet<usize>,
     pub pending: Vec<dx_light::AtlasRect>,
@@ -385,8 +388,4 @@ impl Session {
         self.take_lightmap_updates()
     }
 
-    /// The lighting the world light uses (for tests and tools).
-    pub fn world_light_lighting(&self) -> Option<&dx_light::MapLighting> {
-        self.world_light.as_ref().map(|w| &w.lighting)
-    }
 }

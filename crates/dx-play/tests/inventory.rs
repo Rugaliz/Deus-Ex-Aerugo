@@ -1,5 +1,7 @@
 //! The in-game inventory screen with real items. Set `DEUSEX_DIR` to the game folder.
 
+mod common;
+
 use dx_input::key_code;
 use dx_play::Session;
 use std::path::PathBuf;
@@ -11,22 +13,6 @@ fn run(s: &mut Session, frames: usize) {
     for _ in 0..frames {
         s.step_bound(DT);
     }
-}
-
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    run(&mut s, 5);
-    assert_eq!(s.map_name, "01_NYC_UNATCOIsland");
-    Some(s)
-}
-
-fn shot(s: &mut Session, r: &mut Option<dx_vk::renderer::Renderer>, name: &str) {
-    let img = s.render_vk(r, 800, 600).expect("vulkan render");
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/screenshots");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join(name), dx_soft::png(img.width, img.height, &img.rgba)).unwrap();
 }
 
 fn inventory_names(s: &mut Session) -> Vec<String> {
@@ -43,7 +29,7 @@ fn inventory_names(s: &mut Session) -> Vec<String> {
 #[test]
 #[ignore]
 fn shots_of_inventory() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     eprintln!("inventory: {:?}", inventory_names(&mut s));
     for c in ["Medkit", "WeaponStealthPistol", "Lockpick", "Multitool", "BioelectricCell"] {
         s.exec(&format!("Summon {c}"));
@@ -55,7 +41,7 @@ fn shots_of_inventory() {
     assert!(s.exec("ShowInventoryWindow"));
     run(&mut s, 5);
     let mut r = None;
-    shot(&mut s, &mut r, "s10_inv_items.png");
+    common::shot(&mut s, &mut r, "s10_inv_items.png");
     for i in s.issues.iter().take(10) {
         eprintln!("issue {} {}: {}", i.class, i.event, i.error);
     }
@@ -64,18 +50,18 @@ fn shots_of_inventory() {
     }
     click(&mut s, 150.0, 150.0);
     run(&mut s, 3);
-    shot(&mut s, &mut r, "s10_inv_selected.png");
+    common::shot(&mut s, &mut r, "s10_inv_selected.png");
     for l in s.vm.log.iter().take(20) {
         eprintln!("log {l}");
     }
     // Equip the pistol (third item), then use the medkit
     click(&mut s, 255.0, 150.0);
     run(&mut s, 3);
-    shot(&mut s, &mut r, "s10_inv_pistol.png");
+    common::shot(&mut s, &mut r, "s10_inv_pistol.png");
     click(&mut s, 150.0, 450.0);
     run(&mut s, 3);
     eprintln!("inHand: {:?}", s.vm.get_prop(s.player, "inHand", 0));
-    shot(&mut s, &mut r, "s10_inv_equipped.png");
+    common::shot(&mut s, &mut r, "s10_inv_equipped.png");
     for i in s.issues.iter().take(10) {
         eprintln!("issue {} {}: {}", i.class, i.event, i.error);
     }
@@ -131,7 +117,7 @@ const DROP: (f32, f32) = (254.0, 449.0);
 
 #[test]
 fn a_medkit_is_used_from_the_inventory_screen() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let kit = item_of(&mut s, "MedKit");
     assert_ne!(kit, 0, "no medkit");
     let before = geti(&mut s, kit, "NumCopies");
@@ -154,7 +140,7 @@ fn a_medkit_is_used_from_the_inventory_screen() {
 
 #[test]
 fn a_weapon_is_equipped_and_dropped_from_the_inventory_screen() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     assert!(s.exec("ShowInventoryWindow"));
     run(&mut s, 5);
     s.ui_quads(800, 600);
@@ -208,7 +194,7 @@ fn skill_level(s: &mut Session, class: &str) -> i32 {
 
 #[test]
 fn a_skill_is_upgraded_from_the_skills_screen() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     assert!(s.exec("ShowSkillsWindow"));
     run(&mut s, 5);
     s.ui_quads(800, 600);
@@ -228,7 +214,7 @@ fn a_skill_is_upgraded_from_the_skills_screen() {
 #[test]
 #[ignore]
 fn shots_of_the_other_screens() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let p0 = s.player;
     s.vm.set_prop(p0, "bCheatsEnabled", 0, Value::Bool(true)).unwrap();
     let sys = match s.vm.get_prop(p0, "AugmentationSystem", 0) { Ok(Value::Obj(o)) => o, _ => 0 };
@@ -247,7 +233,7 @@ fn shots_of_the_other_screens() {
     for (cmd, name) in [("ShowAugmentationsWindow", "augs"), ("ShowGoalsWindow", "goals"), ("ShowLogsWindow", "logs"), ("ShowConversationsWindow", "convs"), ("ShowImagesWindow", "images")] {
         s.exec(cmd);
         run(&mut s, 5);
-        shot(&mut s, &mut r, &format!("s10_screen_{name}.png"));
+        common::shot(&mut s, &mut r, &format!("s10_screen_{name}.png"));
         let root = s.vm.ui_root(s.player);
         s.vm.call_by_name(root, "ClearWindowStack", vec![]).unwrap();
         run(&mut s, 2);
@@ -260,7 +246,7 @@ fn shots_of_the_other_screens() {
 
 #[test]
 fn an_augmentation_is_activated_from_the_augmentations_screen() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let p = s.player;
     // a console command with a class argument (a cheat, so cheats must be on)
     s.vm.set_prop(p, "bCheatsEnabled", 0, Value::Bool(true)).unwrap();
@@ -291,7 +277,7 @@ fn class_value(s: &mut Session, name: &str) -> Value {
 #[test]
 #[ignore]
 fn survey_inventory_quads() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     assert!(s.exec("ShowInventoryWindow"));
     run(&mut s, 5);
     let mut q = s.ui_quads(800, 600);
@@ -305,7 +291,7 @@ fn survey_inventory_quads() {
 #[test]
 #[ignore]
 fn survey_panel_texture_colours() {
-    let Some(s) = new_game() else { return };
+    let Some(s) = common::new_game(DT) else { return };
     for name in ["InventoryBackground_1", "InventoryBackground_2", "InventoryBorder_1", "MaskTexture"] {
         let path = format!("DeusExUI.UserInterface.{name}");
         let Some(m) = s.view.texture_mips_by_path(&path) else { eprintln!("{name}: none"); continue };
@@ -319,7 +305,7 @@ fn survey_panel_texture_colours() {
 /// An item lying in the world is picked up by looking at it and pressing the use key.
 #[test]
 fn an_item_on_the_ground_is_picked_up_with_the_use_key() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     // the nearest pickup lying in the level (not owned by anyone)
     let inv = s.vm.reg.class_by_name("DeusExPickup").unwrap();
     let p = s.player_location();
@@ -338,7 +324,6 @@ fn an_item_on_the_ground_is_picked_up_with_the_use_key() {
     items.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
     let item = items.iter().map(|x| x.1).find(|&a| {
         let l = s.vm.location(a);
-        let l = l;
         (0..8).any(|k| {
             let ang = k as f32 * std::f32::consts::TAU / 8.0;
             let spot = [l[0] + 60.0 * ang.cos(), l[1] + 60.0 * ang.sin(), l[2] + 30.0];
@@ -379,7 +364,7 @@ fn an_item_on_the_ground_is_picked_up_with_the_use_key() {
 /// `RenderOverlays` draws the item in hand when it is not a weapon); they were invisible.
 #[test]
 fn a_lockpick_and_a_multitool_are_drawn_in_hand() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let p = s.player;
     for (class, mesh) in [("Lockpick", "DeusExItems.LockpickPOV"), ("Multitool", "DeusExItems.MultitoolPOV")] {
         let c = s.vm.reg.class_by_name(class).unwrap();
@@ -398,7 +383,7 @@ fn a_lockpick_and_a_multitool_are_drawn_in_hand() {
 /// `PlayerTick` does not run; closing it lets the world go on.
 #[test]
 fn a_screen_pauses_the_world() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 60);
     let pawn = s.vm.reg.class_by_name("ScriptedPawn").unwrap();
     let npcs: Vec<u32> = s.vm.live_actors().into_iter().filter(|&a| s.vm.class_of(a).map(|c| s.vm.is_a(c, pawn)).unwrap_or(false)).collect();
@@ -428,7 +413,7 @@ fn a_screen_pauses_the_world() {
 /// to button down the column and wraps around to where it started.
 #[test]
 fn arrow_keys_move_the_focus_through_the_main_menu() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 10);
     assert!(s.exec("ShowMainMenu"));
     run(&mut s, 10);
@@ -461,7 +446,7 @@ fn shots_like_the_oracle() {
     let mut s = Session::open(&g, "DX").unwrap();
     run(&mut s, 60);
     let mut r = None;
-    shot(&mut s, &mut r, "s27_ours_menu.png");
+    common::shot(&mut s, &mut r, "s27_ours_menu.png");
     let p = s.player;
     s.vm.call_by_name(p, "StartTrainingMission", vec![]).unwrap();
     run(&mut s, 90);
@@ -471,15 +456,15 @@ fn shots_like_the_oracle() {
             s.reload_vk_world(rr).unwrap();
         }
     }
-    shot(&mut s, &mut r, "s27_ours_hud.png");
+    common::shot(&mut s, &mut r, "s27_ours_hud.png");
     assert!(s.exec("ShowInventoryWindow"));
     run(&mut s, 10);
-    shot(&mut s, &mut r, "s27_ours_inventory.png");
+    common::shot(&mut s, &mut r, "s27_ours_inventory.png");
     // the tabs of the in-game screens, at the oracle's click points (view coordinates)
     for (name, x) in [("Health", 203.0), ("Augs", 255.0), ("Skills", 306.0), ("Goals", 375.0), ("Conversations", 471.0), ("Images", 552.0), ("Logs", 605.0), ("Inventory", 138.0)] {
         click(&mut s, x, 75.0);
         run(&mut s, 10);
-        shot(&mut s, &mut r, &format!("s27_ours_screen_{name}.png"));
+        common::shot(&mut s, &mut r, &format!("s27_ours_screen_{name}.png"));
     }
     r.take().unwrap().destroy();
 }

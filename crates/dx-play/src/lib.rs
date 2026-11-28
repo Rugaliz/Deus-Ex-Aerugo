@@ -38,6 +38,22 @@ pub struct Input {
     pub pitch: i32,
 }
 
+/// An axis-aligned box: minimum and maximum corner.
+type Aabb = ([f32; 3], [f32; 3]);
+/// Render bounds per node, with the model they were made for (movers filtered in, model generation, map package).
+type RenderBounds = ((bool, u64, usize), Vec<Option<Aabb>>);
+/// The mover tracker of a level model: the model it was made for (generation, address, surface count), the tracker
+/// and the movers filtered into it.
+type BrushTracker = ((u32, usize, usize), dx_vis::dynbsp::Tracker, Vec<u32>);
+/// The model's light list it was made for, its distinct lights, and each list entry's index among them.
+type VolumetricIndex = (Vec<u32>, Vec<u32>, std::rc::Rc<[u32]>);
+/// A surface whose texture heads an animation chain: the texture's key and id.
+type AnimSurface = ((String, usize), u32);
+/// What a visibility pass drew: the actors, and the particles (generator, index).
+type Picked = (ue_registry::FxHashSet<u32>, ue_registry::FxHashSet<(u32, usize)>);
+/// `render_vk_bench_thread`'s answer: the frame before's renderer phases and its GPU time.
+pub type BenchFrame = (Vec<(&'static str, f64)>, Option<f64>);
+
 pub struct Session {
     /// The levels of the running mission left for another of its maps, by lower-case map name: the original's
     /// `<Save>\Current\<map>.dxs` files (`DDeusExGameEngine::Browse`, `SaveCurrentLevel`). Kept in memory here and
@@ -79,7 +95,7 @@ pub struct Session {
     /// The last frame's preparation phases (`prepare_vk_frame`), in milliseconds.
     prep_ms: Vec<(&'static str, f64)>,
     /// Mesh actors' world bounding boxes during one visibility pass (`compute_visibility` empties it).
-    vis_boxes: ue_registry::FxHashMap<u32, Option<([f32; 3], [f32; 3])>>,
+    vis_boxes: ue_registry::FxHashMap<u32, Option<Aabb>>,
     /// The actors that may give a light item or a sprite in this visibility pass (`vis_candidates`).
     vis_cands: Option<std::rc::Rc<Vec<(u32, u8)>>>,
     /// Package index of the map in the VM's registry.
@@ -122,21 +138,21 @@ pub struct Session {
     /// The moving-brush tracker of the current level (`ULevel::BrushTracker`; it filters the movers into the VM's level
     /// model) and the poly flags of the movers' surfaces, keyed by the level's `LevelInfo` actor, map package and the
     /// model's surface count (a reloaded model needs a new tracker).
-    brush_tracker: Option<((u32, usize, usize), dx_vis::dynbsp::Tracker, Vec<u32>)>,
+    brush_tracker: Option<BrushTracker>,
     /// Model-space polygons of each mover brush (by export of the map package).
     brush_polys: std::collections::HashMap<usize, Vec<dx_vis::dynbsp::Poly>>,
     /// The tracker generation the level's collision was last given.
     brush_tracker_synced: u64,
     /// The walk's repaired render bounds (`dx_vis::bound::repaired_render_bounds`) and the model they were made for
     /// (movers filtered in, the VM model's generation, the map package).
-    render_bounds: Option<((bool, u64, usize), Vec<Option<([f32; 3], [f32; 3])>>)>,
+    render_bounds: Option<RenderBounds>,
     /// `brush_export`'s answers by brush object id (registry ids stay for the session).
     brush_exports: ue_registry::FxHashMap<u32, Option<(usize, usize)>>,
     /// The stored level model's subtree polygon boxes (`dx_vis::bound::static_subtree_bounds`) and its map package.
-    static_subtree_bounds: Option<(usize, Vec<Option<([f32; 3], [f32; 3])>>)>,
+    static_subtree_bounds: Option<(usize, Vec<Option<Aabb>>)>,
     /// The model's light list (`Vm::model_light_actors`) it was made for, its distinct lights, and each entry's index
     /// among them (the visibility walk's volumetric lights read each light once).
-    vol_index: Option<(Vec<u32>, Vec<u32>, std::rc::Rc<[u32]>)>,
+    vol_index: Option<VolumetricIndex>,
     /// Filter the movers into the BSP the visibility walk sees (default on; off for comparisons).
     pub vis_movers: bool,
     /// The last visibility pass (one per simulation step, after the actors tick) for the map it ran on: what the main
@@ -161,14 +177,14 @@ pub struct Session {
     /// `DrawActorSprite` draws them on the pawn's weapon triangle.
     third_person: Vec<(u32, u32, ue_vm::animation::MeshDraw)>,
     /// Per map: the surfaces whose texture heads an animation chain (surface index -> texture key and id).
-    anim_surfs: Option<(usize, std::collections::HashMap<usize, ((String, usize), u32)>)>,
+    anim_surfs: Option<(usize, std::collections::HashMap<usize, AnimSurface>)>,
     /// The chain index each animated surface texture shows (set once per engine frame, read by the renderer).
     anim_frames: std::collections::HashMap<(String, usize), usize>,
     /// The engine's corona table (light, brightness) and the real time of the last corona pass.
     coronas: [(u32, f32); corona::MAX_CORONAS],
     corona_time: Option<f64>,
     /// Per viewport-window view of the last paint: the actors and particles its own visibility pass drew.
-    subview_vis: Vec<Option<(ue_registry::FxHashSet<u32>, ue_registry::FxHashSet<(u32, usize)>)>>,
+    subview_vis: Vec<Option<Picked>>,
     /// Surface texture (map object reference) -> its detail texture and size (`MapView::surface_detail`), cached.
     surface_details: std::collections::HashMap<i32, Option<(String, [f32; 2])>>,
     /// Per viewport window of the last paint: the coronas its frame drew (`DrawFrame` corona pass), as screen tiles.
@@ -483,7 +499,7 @@ impl Session {
             self.audio = Some(a);
         }
         lap("audio", &mut t);
-        if prof && self.frames % 120 == 0 && std::env::var_os("DX_STEP_PROFILE").is_some_and(|v| v != "quiet") {
+        if prof && self.frames.is_multiple_of(120) && std::env::var_os("DX_STEP_PROFILE").is_some_and(|v| v != "quiet") {
             STEP_PROFILE.with(|p| {
                 let mut v: Vec<_> = p.borrow().iter().map(|(k, v)| (*k, *v)).collect();
                 v.sort_by(|a, b| b.1.total_cmp(&a.1));
@@ -743,7 +759,7 @@ impl Session {
     /// the original's for headless pictures and tests unless asked otherwise.
     pub fn quality(&mut self) -> dx_vk::Quality {
         // `DX_QUALITY=filter,msaa,deep,lightmaps,pixel,rt_shadows,rt_ao` (numbers): for comparing the options one by one
-        if let Some(v) = std::env::var("DX_QUALITY").ok() {
+        if let Ok(v) = std::env::var("DX_QUALITY") {
             let n: Vec<u32> = v.split(',').map(|x| x.trim().parse().unwrap_or(0)).collect();
             let g = |i: usize| n.get(i).copied().unwrap_or(0);
             return dx_vk::Quality { filter: g(0) as u8, msaa: g(1).max(1), deep_color: g(2) != 0, smooth_lightmaps: g(3) != 0, pixel_lighting: g(4) != 0, rt_shadows: g(5) != 0, rt_ao: g(6) != 0, bloom: g(7) != 0 };
@@ -837,7 +853,6 @@ impl Session {
 
     /// `child_views` without actor `hide` (a viewport window's origin actor, hidden during its pass).
     fn child_views_hiding(&mut self, cam: &Camera, hide: u32) -> Option<Vec<dx_vk::renderer::ChildView>> {
-        type Picked = (ue_registry::FxHashSet<u32>, ue_registry::FxHashSet<(u32, usize)>);
         struct Spec {
             parent: Option<usize>,
             mirror: Option<[f32; 4]>,
@@ -1080,7 +1095,7 @@ impl Session {
     }
 
     /// The actors and (proxy, particle) items a visibility pass drew in any of its frames.
-    fn picked(frames: &[dx_vis::walk::FrameVis]) -> (ue_registry::FxHashSet<u32>, ue_registry::FxHashSet<(u32, usize)>) {
+    fn picked(frames: &[dx_vis::walk::FrameVis]) -> Picked {
         let (mut actors, mut particles) = (ue_registry::FxHashSet::default(), ue_registry::FxHashSet::default());
         for fv in frames {
             for (s, &v) in fv.sprites.iter().zip(&fv.vis.sprites) {
@@ -1277,7 +1292,11 @@ impl Session {
             let lit = d.sprite.is_none() && !d.unlit;
             // the pawn's third-person item on its weapon triangle, lit as the pawn (`DrawMesh(item, Owner = pawn)`)
             let item = self.third_person.iter().find(|t| t.0 == a).map(|t| t.2.clone());
-            let placed = item.and_then(|pose| self.weapon_triangle(&d, clip).map(|frame| (pose, frame)));
+            // the triangle is worked out only for an actor that carries a third-person item
+            let placed = match item {
+                Some(pose) => self.weapon_triangle(&d, clip).map(|frame| (pose, frame)),
+                None => None,
+            };
             let mut draw = Self::to_actor_draw(d, false);
             draw.rank = rank_of(a, u32::MAX);
             draw.carcass = carcass_class.is_some_and(|c| self.vm.is_instance_of(a, c));
@@ -1621,11 +1640,6 @@ impl Session {
         self.anim_surfs.as_ref().map(|(_, t)| t.keys().copied().collect()).unwrap_or_default()
     }
 
-    /// How many third-person items the last engine frame recorded (tests and tools).
-    pub fn third_person_count(&self) -> usize {
-        self.third_person.len()
-    }
-
     /// `DrawActorSprite` after drawing a pawn whose mesh has a weapon triangle (a special face: the human meshes):
     /// the pawn's third-person item (`Vm::third_person_item`), once per engine frame for every pawn drawn.
     fn update_third_person(&mut self, drawn: &[u32]) {
@@ -1749,7 +1763,7 @@ impl Session {
     fn engine_draw(&mut self) {
         let Some(c) = self.ensure_canvas() else { return };
         let (w, h) = self.vis_size;
-        let mut frame = ue_vm::canvas::CanvasFrame { xb: 0, yb: 0, x: w as i32, y: h as i32 };
+        let mut frame = ue_vm::canvas::CanvasFrame { xb: 0, yb: 0, x: w, y: h };
         let console = self.console();
         if console != 0 {
             self.console_pre_render(console, &mut frame);
@@ -2039,7 +2053,7 @@ impl Session {
         list.iter()
             .filter_map(|c| {
                 let path = self.vm.reg.obj_path(ue_registry::ObjId(c.tex)).to_string();
-                (!path.is_empty()).then(|| dx_vk::ui::UiQuad { texture: path, rect: [c.x, c.y, c.w, c.h], uv: [c.u, c.v, c.ul, c.vl], color: c.color, poly_flags: c.poly_flags })
+                (!path.is_empty()).then_some(dx_vk::ui::UiQuad { texture: path, rect: [c.x, c.y, c.w, c.h], uv: [c.u, c.v, c.ul, c.vl], color: c.color, poly_flags: c.poly_flags })
             })
             .collect()
     }
@@ -2247,15 +2261,6 @@ impl Session {
         }
     }
 
-    /// Draws the current view into the renderer's window. Returns false when nothing was drawn (minimised, swapchain rebuilt).
-    pub fn render_vk_window(&mut self, renderer: &mut dx_vk::renderer::Renderer, window_size: (u32, u32)) -> Result<bool, String> {
-        let (w, h) = renderer.render_size.unwrap_or(window_size);
-        let (cam, actors) = self.prepare_vk_frame(renderer, (w, h), window_size);
-        let drawn = renderer.render_present(&mut self.view, &cam, &actors, self.brightness, false, window_size).map_err(|e| e.to_string())?;
-        self.meshes_drawn = renderer.actors.drawn;
-        Ok(drawn)
-    }
-
     /// One frame of the window with the renderer behind `rt` (`dx_vk::render_thread`): this thread builds it and does
     /// the part that reads the map, then hands the rest (recording, presentation) over and returns. False when there is
     /// no frame now (the swapchain is being made).
@@ -2287,7 +2292,7 @@ impl Session {
     /// `render_vk_bench` with the renderer behind `rt` (on its own thread unless made inline): the first half here, the
     /// recording and submission handed over. Returns the frame before's renderer phases and GPU time (read when this
     /// frame takes the renderer, so as not to wait for the one in hand).
-    pub fn render_vk_bench_thread(&mut self, rt: &mut dx_vk::render_thread::RenderThread, size: (u32, u32), prep_ms: &mut Vec<(&'static str, f64)>) -> Result<(Vec<(&'static str, f64)>, Option<f64>), String> {
+    pub fn render_vk_bench_thread(&mut self, rt: &mut dx_vk::render_thread::RenderThread, size: (u32, u32), prep_ms: &mut Vec<(&'static str, f64)>) -> Result<BenchFrame, String> {
         if !self.vm.snapshot_requests.is_empty() {
             self.read_snapshots(&mut *rt.renderer()?);
         }
@@ -2476,9 +2481,7 @@ impl Session {
             let color = if scripted { [255, 140, 30, 255] } else { [200, 200, 200, 255] };
             for t in 0..=1 {
                 for i in 0..=bw {
-                    for yy in [y + t * bh] {
-                        plot(img, w, h, x + i, yy, color);
-                    }
+                    plot(img, w, h, x + i, y + t * bh, color);
                 }
                 for i in 0..=bh {
                     plot(img, w, h, x + t * bw, y + i, color);

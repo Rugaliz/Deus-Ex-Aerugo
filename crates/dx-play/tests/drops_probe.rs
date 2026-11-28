@@ -8,6 +8,8 @@
 //! hang there for good, spinning (its steps all have one length, so the blocked state came back every step).
 //! `probe/expected_drops.txt` is the original's log (`scripts/probe.sh drops`). Set `DEUSEX_DIR`.
 
+mod common;
+
 use dx_play::Session;
 use std::path::{Path, PathBuf};
 
@@ -63,19 +65,6 @@ fn link_tree(game: &Path, dir: &Path) {
 }
 
 /// Takes the tree down again: only its links (never what they point to) and the files written here.
-fn unlink_tree(dir: &Path) {
-    for sub in [dir.join("System"), dir.to_path_buf()] {
-        for e in std::fs::read_dir(&sub).into_iter().flatten().flatten() {
-            if e.path().symlink_metadata().map(|m| m.file_type().is_symlink()).unwrap_or(false) {
-                let _ = std::fs::remove_file(e.path());
-            }
-        }
-    }
-    for f in ["System/DeusEx.ini", "System/DXProbe.ini", "System/DXProbe.u"] {
-        let _ = std::fs::remove_file(dir.join(f));
-    }
-}
-
 /// The `DROP|` lines of a log.
 fn drop_lines<'a>(log: impl Iterator<Item = &'a str>) -> Vec<String> {
     log.flat_map(|l| l.split('\n').next().map(str::to_string)).filter(|l| l.starts_with("DROP|")).collect()
@@ -112,7 +101,7 @@ fn an_item_resting_in_a_slope_does_not_hang_there() {
         s.step_bound(1.0 / 60.0);
     }
     let port = drop_lines(s.vm.log.iter().map(String::as_str));
-    unlink_tree(&tree);
+    common::unlink_tree(&tree);
     let latin1 = |b: Vec<u8>| b.into_iter().map(char::from).collect::<String>();
     let expected = latin1(std::fs::read(repo().join("probe/expected_drops.txt")).unwrap());
     let original = drop_lines(expected.lines());

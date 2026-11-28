@@ -171,13 +171,6 @@ impl Session {
         Ok(report)
     }
 
-    /// Deletes saved game `index` (the `DeleteGame` console command of the load screen).
-    pub fn delete_save(&mut self, index: i32) {
-        if let Some(d) = self.vm.save_slot_dir(index) {
-            let _ = std::fs::remove_dir_all(d);
-        }
-    }
-
     pub(crate) fn find_map_file(&self, map: &str) -> Option<std::path::PathBuf> {
         let maps = self.game.join("Maps");
         // a map of the mods folder (it replaces or adds one): opened by name, wherever it is (`Registry::add_package`)

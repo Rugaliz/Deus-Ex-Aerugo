@@ -1,6 +1,8 @@
 //! Maps of one mission visited again come back as they were left (`DDeusExGameEngine::Browse`, the `Current` save
 //! folder). Set `DEUSEX_DIR` to the game folder.
 
+mod common;
+
 use dx_play::Session;
 use std::path::PathBuf;
 use ue_vm::travel::TravelRequest;
@@ -12,16 +14,6 @@ fn run(s: &mut Session, frames: usize) {
     for _ in 0..frames {
         s.step_bound(DT);
     }
-}
-
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.vm.save_dir = Some(std::env::temp_dir().join(format!("aerugo-revisit-{}", std::process::id())));
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    run(&mut s, 5);
-    assert_eq!(s.map_name, "01_NYC_UNATCOIsland");
-    Some(s)
 }
 
 fn flag(s: &mut Session, name: &str) -> bool {
@@ -56,7 +48,7 @@ fn travel(s: &mut Session, url: &str) {
 /// was loaded afresh. The island must come back as it was left: no NSF standing, one player, the flags kept.
 #[test]
 fn liberty_island_stays_cleared_after_unatco() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let before = nsf_standing(&mut s);
     assert!(before > 0, "a new game has NSF on the island");
     set_flag(&mut s, "StatueMissionComplete");
@@ -94,7 +86,7 @@ fn liberty_island_stays_cleared_after_unatco() {
 /// Saved games carry the mission's kept levels (`SaveGame` copies the `Current` folder; loading copies it back).
 #[test]
 fn kept_levels_go_into_saved_games() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     set_flag(&mut s, "StatueMissionComplete");
     run(&mut s, 60);
     travel(&mut s, "01_NYC_UNATCOHQ");

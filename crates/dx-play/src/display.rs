@@ -137,10 +137,13 @@ impl Display {
     }
 }
 
+/// `Session::saved_display`'s answer: fullscreen resolution, window size, start fullscreen (each `None` when not saved).
+pub type SavedDisplay = (Option<(u32, u32)>, Option<(u32, u32)>, Option<bool>);
+
 impl Session {
     /// The saved display settings (only what this port saved: the shipped ini's 640x480 is ignored): fullscreen
     /// resolution, window size, start fullscreen.
-    pub fn saved_display(&mut self) -> (Option<(u32, u32)>, Option<(u32, u32)>, Option<bool>) {
+    pub fn saved_display(&mut self) -> SavedDisplay {
         let Some(c) = self.vm.reg.config.as_mut() else { return (None, None, None) };
         let mut num = |k: &str| c.user_value("System", SECTION, k).and_then(|v| v.trim().parse::<u32>().ok());
         let full = num("FullscreenViewportX").zip(num("FullscreenViewportY"));

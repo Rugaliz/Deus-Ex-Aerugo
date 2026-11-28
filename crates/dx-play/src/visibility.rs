@@ -180,7 +180,7 @@ impl Session {
         let movers: Vec<_> = self.tracker_movers().into_iter().filter_map(|a| self.tracker_input(a)).collect();
         let mut rc = self.vm.world_model.take().unwrap();
         let tracker = dx_vis::dynbsp::Tracker::new(std::rc::Rc::make_mut(&mut rc), &movers);
-        let flags = self.texture_merged_flags(&rc.surfs[tracker.first_dynamic_surf..].to_vec());
+        let flags = self.texture_merged_flags(&rc.surfs[tracker.first_dynamic_surf..]);
         let key = (key.0, key.1, rc.surfs.len());
         self.vm.world_model = Some(rc);
         self.vm.world_model_gen += 1;
@@ -577,7 +577,7 @@ impl Session {
             }
             _ => None,
         };
-        let Some((x1, y1, x2, y2)) = rect else { return None };
+        let (x1, y1, x2, y2) = rect?;
         if x2 <= x1 || y2 <= y1 {
             return None;
         }

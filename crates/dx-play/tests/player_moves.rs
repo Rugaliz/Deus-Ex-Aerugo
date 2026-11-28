@@ -1,8 +1,9 @@
 //! Player movement details: crouching (Duck is LControl in the shipped bindings). Set `DEUSEX_DIR` to the game folder.
 
+mod common;
+
 use dx_input::key_code;
 use dx_play::Session;
-use std::path::PathBuf;
 use ue_vm::Value;
 
 const DT: f32 = 1.0 / 30.0;
@@ -11,15 +12,6 @@ fn run(s: &mut Session, frames: usize) {
     for _ in 0..frames {
         s.step_bound(DT);
     }
-}
-
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    run(&mut s, 5);
-    assert_eq!(s.map_name, "01_NYC_UNATCOIsland");
-    Some(s)
 }
 
 fn f(s: &mut Session, name: &str) -> f32 {
@@ -42,7 +34,7 @@ fn walk(s: &mut Session, frames: usize) -> f32 {
 
 #[test]
 fn the_player_crouches_while_the_duck_key_is_held() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 30);
     let (h0, eye0, z0) = (f(&mut s, "CollisionHeight"), f(&mut s, "EyeHeight"), s.player_location()[2]);
     let speed_standing = walk(&mut s, 15);
@@ -71,7 +63,7 @@ fn the_player_crouches_while_the_duck_key_is_held() {
 /// The camera comes from the game's `PlayerCalcView`: walking bobs it up and down (by `Bob`), standing still does not.
 #[test]
 fn the_view_bobs_while_walking() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 30);
     let bob = f(&mut s, "Bob");
     let heights = |s: &mut Session, walk: bool| {
@@ -109,7 +101,7 @@ fn health(s: &mut Session) -> [i32; 6] {
 /// torso, which `TakeDamage` doubles), a short one does not; landing plays a footstep sound.
 #[test]
 fn falling_far_hurts_and_landing_makes_a_sound() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 30);
     let start = s.player_location();
     for (height, hurt) in [(100.0, false), (900.0, true)] {
@@ -155,7 +147,7 @@ fn falling_far_hurts_and_landing_makes_a_sound() {
 /// `ShakeView` (explosions) shakes the camera up and down (`ShakeVert`) and rolls it, then it settles.
 #[test]
 fn shake_view_moves_the_camera() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 30);
     let p = s.player;
     let rest = s.camera().pos[2] - s.player_location()[2];
@@ -183,7 +175,7 @@ fn shake_view_moves_the_camera() {
 /// Holding `E` leans right: the camera moves sideways and rolls; letting go comes back.
 #[test]
 fn leaning_moves_and_rolls_the_view() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 30);
     let c0 = s.camera();
     s.input.key(key_code("E").unwrap(), true);
@@ -218,7 +210,7 @@ fn leaning_moves_and_rolls_the_view() {
 /// `min(1, 8 * dt)` of the gap for gaps of 1000 and more; a frame longer than 0.33 s leaves it alone.
 #[test]
 fn stair_look_eases_the_view_back_to_level_on_flat_ground() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 30);
     let set_pitch = |s: &mut Session, p: i32| {
         let r = match s.vm.get_prop(s.player, "ViewRotation", 0) { Ok(Value::Rotator(r)) => r, _ => [0; 3] };
@@ -238,7 +230,7 @@ fn stair_look_eases_the_view_back_to_level_on_flat_ground() {
 /// `PickAnyTarget` (auto-aim fallback): a projectile target that is not a pawn, straight ahead in line of sight.
 #[test]
 fn pick_any_target_finds_a_decoration_ahead() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     let pawn = s.vm.reg.class_by_name("Pawn").unwrap();
     let deco = s.vm.reg.class_by_name("Decoration").unwrap();
     let eye = |s: &mut Session| {
@@ -284,7 +276,7 @@ fn pick_any_target_finds_a_decoration_ahead() {
 /// spots give the up-stairs pitch (5400) and some the down-stairs pitch (-5000) when eased fully (dt 0.3).
 #[test]
 fn stair_look_finds_stairs_up_and_down() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 30);
     let node = s.vm.reg.class_by_name("PathNode").unwrap();
     let nodes: Vec<u32> = s.vm.live_actors().into_iter().filter(|&a| s.vm.class_of(a).map(|c| s.vm.is_a(c, node)).unwrap_or(false)).collect();
@@ -309,7 +301,7 @@ fn stair_look_finds_stairs_up_and_down() {
 /// the mass ratio, and the decoration's `Bump` pushes it along.
 #[test]
 fn walking_into_a_pushable_decoration_pushes_it() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 30);
     let deco = s.vm.reg.class_by_name("DeusExDecoration").unwrap();
     let candidates: Vec<u32> = s
@@ -360,7 +352,7 @@ fn walking_into_a_pushable_decoration_pushes_it() {
 /// unseen zone.
 #[test]
 fn unseen_far_actors_go_into_stasis() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     run(&mut s, 200);
     let now = s.vm.fp(s.vm.level, "TimeSeconds");
     let mut stasis = 0;

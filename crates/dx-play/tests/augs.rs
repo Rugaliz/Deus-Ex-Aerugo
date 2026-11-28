@@ -1,7 +1,8 @@
 //! Augmentations as the player uses them. Set `DEUSEX_DIR` to the game folder.
 
+mod common;
+
 use dx_play::Session;
-use std::path::PathBuf;
 use ue_vm::Value;
 
 const DT: f32 = 1.0 / 30.0;
@@ -10,15 +11,6 @@ fn run(s: &mut Session, frames: usize) {
     for _ in 0..frames {
         s.step_bound(DT);
     }
-}
-
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    run(&mut s, 5);
-    assert_eq!(s.map_name, "01_NYC_UNATCOIsland");
-    Some(s)
 }
 
 fn obj(s: &mut Session, o: u32, prop: &str) -> u32 {
@@ -53,7 +45,7 @@ fn vision_on(s: &mut Session, level: i32) -> u32 {
 /// `GC.DrawActor`: unlit, in the window's translucent style, glow 2 (`AugmentationDisplayWindow.DrawVisionAugmentation`).
 #[test]
 fn vision_augmentation_draws_pawns_through_the_window_system() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     vision_on(&mut s, 2);
     run(&mut s, 5);
     s.vm.ui_enable_views(true);
@@ -77,7 +69,7 @@ fn vision_augmentation_draws_pawns_through_the_window_system() {
 #[test]
 #[ignore]
 fn shot_of_the_vision_augmentation() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(DT) else { return };
     vision_on(&mut s, 2);
     run(&mut s, 10);
     let mut r = None;

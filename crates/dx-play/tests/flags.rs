@@ -1,25 +1,15 @@
 //! The flag base (`FlagBase`, Extension.dll `XFlagBase`) as scripts use it. Set `DEUSEX_DIR` to the game folder.
 
-use dx_play::Session;
-use std::path::PathBuf;
-use ue_vm::Value;
+mod common;
 
-fn new_game() -> Option<Session> {
-    let g = PathBuf::from(std::env::var_os("DEUSEX_DIR")?);
-    let mut s = Session::open(&g, "DX").unwrap();
-    s.exec("StartNewGame 01_NYC_UNATCOIsland");
-    for _ in 0..5 {
-        s.step_bound(1.0 / 30.0);
-    }
-    Some(s)
-}
+use ue_vm::Value;
 
 /// `DeusExRootWindow.ResetFlags` (run when a new game starts) walks the flags with an iterator and deletes the flag
 /// before the current one. The original's iterator follows the hash chains live, so every bool flag without
 /// "SKTemp_" goes; an iterator that counts positions would skip every other one.
 #[test]
 fn reset_flags_deletes_every_ordinary_bool_flag() {
-    let Some(mut s) = new_game() else { return };
+    let Some(mut s) = common::new_game(1.0 / 30.0) else { return };
     let p = s.player;
     let base = match s.vm.get_prop(p, "flagBase", 0) { Ok(Value::Obj(b)) => b, _ => panic!("no flag base") };
     let root = match s.vm.get_prop(p, "rootWindow", 0) { Ok(Value::Obj(r)) => r, _ => panic!("no root window") };
