@@ -57,7 +57,7 @@ pub fn mip_chain(w: u32, h: u32, rgba: Vec<u8>) -> Vec<(u32, u32, Vec<u8>)> {
                 }
                 let o = ((y * nw + x) * 4) as usize;
                 for c in 0..3 {
-                    next[o + c] = if acc[3] > 0 { (acc[c] / acc[3]) as u8 } else { 0 };
+                    next[o + c] = acc[c].checked_div(acc[3]).unwrap_or(0) as u8;
                 }
                 next[o + 3] = (acc[3] / n) as u8;
             }

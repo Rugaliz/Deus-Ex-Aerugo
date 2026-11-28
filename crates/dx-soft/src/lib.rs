@@ -128,10 +128,13 @@ pub struct MeshLighting {
     pub scale: f32,
     /// World position, colour and radius of each light.
     pub lights: Vec<([f32; 3], [f32; 3], f32)>,
-    /// The fog lights (`SetupForActor`'s volumetric entries, farthest first): world position, `VolumeRadius`,
-    /// `VolumeBrightness`, `VolumeFog`, brightness of the moment and colour. Empty without `PF_RenderFog`.
-    pub fog_lights: Vec<([f32; 3], u8, u8, u8, f32, [f32; 3])>,
+    /// The fog lights (`SetupForActor`'s volumetric entries, farthest first). Empty without `PF_RenderFog`.
+    pub fog_lights: Vec<FogLight>,
 }
+
+/// One volumetric light on a mesh: world position, `VolumeRadius`, `VolumeBrightness`, `VolumeFog`, brightness of
+/// the moment and colour.
+pub type FogLight = ([f32; 3], u8, u8, u8, f32, [f32; 3]);
 
 /// Half-width tangent of the view for a horizontal field of view `fov` (degrees) on a screen of `aspect`, under the
 /// widescreen rule (`ue_bsp::scene::set_wide_view`). Same rule as the Vulkan renderer.
@@ -282,14 +285,6 @@ impl MapView {
     pub fn texture_mips_by_key(&self, key: &(String, usize)) -> Option<Vec<(u32, u32, Vec<u8>)>> {
         let pkg = self.files.package(&key.0)?;
         self.mips_of(&pkg, key.1)
-    }
-
-    /// The key of a texture object path (`Package.Group.Name`).
-    pub fn texture_key_of_path(&self, path: &str) -> Option<(String, usize)> {
-        let (pkg_name, rest) = path.split_once('.')?;
-        let pkg = self.files.package(pkg_name)?;
-        let export = pkg.find(rest)?;
-        Some((pkg.name.clone(), export))
     }
 
     /// Every mip level of a surface's texture as RGBA8 `(width, height, pixels)`, largest first.

@@ -175,7 +175,6 @@ impl Bsp {
             let n = &self.nodes[i];
             let p = self.plane_of(i, owner);
             // the engine tests `dist <= 0` for the back side, so a NaN distance counts as in front
-            #[allow(clippy::neg_cmp_op_on_partial_ord)]
             let front = !(dot([p[0], p[1], p[2]], loc) - p[3] <= 0.0);
             outside = self.child_outside(n, front, outside, 0);
             let next = if front { n.i_front } else { n.i_back };

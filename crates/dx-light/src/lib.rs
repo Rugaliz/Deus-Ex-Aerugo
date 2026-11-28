@@ -80,7 +80,7 @@ pub fn collect(reg: &mut Registry, pi: usize, model: &Model) -> MapLighting {
             lights.push(None);
             continue;
         }
-        let l = cache
+        let l = *cache
             .entry(raw)
             .or_insert_with(|| {
                 let inst = instance(reg, raw)?;
@@ -107,8 +107,7 @@ pub fn collect(reg: &mut Registry, pi: usize, model: &Model) -> MapLighting {
                     phase: reg.get_u8(&inst, "LightPhase", 0).unwrap_or(0),
                     special_lit: reg.get_bool(&inst, "bSpecialLit").unwrap_or(false),
                 })
-            })
-            .clone();
+            });
         lights.push(l.map(|mut l| {
             // the X axis of `GMath.UnitCoords /= Rotation` (engine sine table)
             let (sp, cp) = (ue_math::sin_tab(l.rotation[0]), ue_math::cos_tab(l.rotation[0]));
@@ -297,7 +296,7 @@ pub fn lightmap_lights(model: &Model, i_light_map: usize) -> Vec<(usize, Option<
     if lm.i_light_actors < 0 {
         return out;
     }
-    let per_light = (lm.u_clamp.max(0) as usize + 7) / 8 * lm.v_clamp.max(0) as usize;
+    let per_light = (lm.u_clamp.max(0) as usize).div_ceil(8) * lm.v_clamp.max(0) as usize;
     let mut k = 0usize;
     while let Some(&raw) = model.lights.get(lm.i_light_actors as usize + k) {
         if raw == 0 {
@@ -416,9 +415,12 @@ pub fn layout(model: &Model) -> Vec<Option<SurfaceMap>> {
     out
 }
 
+/// `texel_positions`' answer: lightmap width and height, the texel positions row by row, the surface normal.
+pub type TexelPositions = (usize, usize, Vec<[f32; 3]>, [f32; 3]);
+
 /// World positions of the texels of surface `si` (row-major, `w * h`) and its unit normal. For checking the layout against the
 /// BSP; `generate` computes the same positions.
-pub fn texel_positions(model: &Model, si: usize) -> Option<(usize, usize, Vec<[f32; 3]>, [f32; 3])> {
+pub fn texel_positions(model: &Model, si: usize) -> Option<TexelPositions> {
     let surf = model.surfs.get(si)?;
     let lm = model.light_map.get(usize::try_from(surf.i_light_map).ok()?)?;
     let (w, h) = (lm.u_clamp.max(0) as usize, lm.v_clamp.max(0) as usize);
@@ -442,9 +444,82 @@ pub fn texel_positions(model: &Model, si: usize) -> Option<(usize, usize, Vec<[f
 pub fn shadow_bit(model: &Model, si: usize, k: usize, i: usize, j: usize) -> Option<bool> {
     let lm = model.light_map.get(usize::try_from(model.surfs.get(si)?.i_light_map).ok()?)?;
     let (w, h) = (lm.u_clamp.max(0) as usize, lm.v_clamp.max(0) as usize);
-    let row_bytes = (w + 7) / 8;
+    let row_bytes = w.div_ceil(8);
     let byte = model.light_bits.get(lm.data_offset.max(0) as usize + k * row_bytes * h + j * row_bytes + (i >> 3))?;
     Some((byte >> (i & 7)) & 1 != 0)
+}
+
+/// The level surfaces the moving-brush tracker gives a mover (Engine 1037b5c0), kept in the brush's own space: one
+/// surface and one node per brush polygon, flags `& 0x3cffffff` (`PF_SpecialLit` added for the mover's `bSpecialLit`),
+/// the polygon's texture, pans and vectors, and `iLightMap = iBrushPoly`. That index is into the brush model's own
+/// lightmaps, light list and shadow bits (Render's `SetupForSurf` reads `Surf.Actor->Brush` for a dynamic surface),
+/// which come along. The nodes stand in zone `zone` (the engine's dynamic nodes take the zone of the level node side
+/// they land in).
+pub fn mover_model(brush: &Model, polys: &[ue_assets::model::Poly], special_lit: bool, zone: u8) -> Model {
+    use ue_assets::model::{BspNode, BspSurf, Vert};
+    let mut m = Model { light_map: brush.light_map.clone(), light_bits: brush.light_bits.clone(), lights: brush.lights.clone(), ..Model::default() };
+    for (k, p) in polys.iter().enumerate() {
+        let mut vec = |v: [f32; 3]| {
+            m.vectors.push(v);
+            (m.vectors.len() - 1) as i32
+        };
+        let (v_normal, v_texture_u, v_texture_v) = (vec(p.normal), vec(p.texture_u), vec(p.texture_v));
+        m.points.push(p.base);
+        let p_base = (m.points.len() - 1) as i32;
+        let mut poly_flags = p.poly_flags & 0x3cff_ffff;
+        if special_lit {
+            poly_flags |= 0x10_0000;
+        }
+        m.surfs.push(BspSurf { texture: p.texture, poly_flags, p_base, v_normal, v_texture_u, v_texture_v, i_light_map: p.i_brush_poly, i_brush_poly: k as i32, pan_u: p.pan_u, pan_v: p.pan_v, actor: 0 });
+        let i_vert_pool = m.verts.len() as i32;
+        for &v in &p.vertices {
+            m.points.push(v);
+            m.verts.push(Vert { p_vertex: (m.points.len() - 1) as i32, i_side: -1 });
+        }
+        let w = p.normal[0] * p.base[0] + p.normal[1] * p.base[1] + p.normal[2] * p.base[2];
+        m.nodes.push(BspNode {
+            plane: [p.normal[0], p.normal[1], p.normal[2], w],
+            zone_mask: 0,
+            node_flags: 0,
+            i_vert_pool,
+            i_surf: k as i32,
+            i_back: -1,
+            i_front: -1,
+            i_plane: -1,
+            i_collision_bound: -1,
+            i_render_bound: -1,
+            i_zone: [zone, zone],
+            num_vertices: p.vertices.len().min(255) as u8,
+            i_leaf: [-1, -1],
+        });
+    }
+    m
+}
+
+/// A `bDynamicLightMover`'s lights (`SetupForSurf`, Render 10b06c90): not its stored list but every light permeating
+/// the mover's leaf (`Region.iLeaf`) that stands in front of the surface (`(Location - Base) . Normal > 0`) and has the
+/// mover's `bSpecialLit`, unshadowed. `lights` must be in the model's space (the side test is unchanged by the
+/// brush's frame). Writes a list per lit surface into `model.lights` and points the surface's lightmap at it; returns
+/// the light table that goes with it (`MapLighting::lights`, `None` at the separators).
+pub fn leaf_light_lists(model: &mut Model, lights: &[Light], special_lit: bool) -> Vec<Option<Light>> {
+    let mut table = Vec::new();
+    model.lights.clear();
+    for si in 0..model.surfs.len() {
+        let Some(s) = surface_of(model, si) else { continue };
+        let start = model.lights.len() as i32;
+        for l in lights {
+            let d = [l.pos[0] - s.origin[0], l.pos[1] - s.origin[1], l.pos[2] - s.origin[2]];
+            if 0.0 < d[0] * s.n[0] + d[2] * s.n[2] + d[1] * s.n[1] && l.special_lit == special_lit {
+                model.lights.push(1);
+                table.push(Some(*l));
+            }
+        }
+        model.lights.push(0);
+        table.push(None);
+        let lm = model.surfs[si].i_light_map as usize;
+        model.light_map[lm].i_light_actors = start;
+    }
+    table
 }
 
 #[cfg(test)]
@@ -574,77 +649,4 @@ mod tests {
         // outside the rectangle the position is held half a texel past the edge (the replicated border)
         assert_eq!(m.atlas_pos(-1e6, 1e6), [10.0, 24.0]);
     }
-}
-
-/// The level surfaces the moving-brush tracker gives a mover (Engine 1037b5c0), kept in the brush's own space: one
-/// surface and one node per brush polygon, flags `& 0x3cffffff` (`PF_SpecialLit` added for the mover's `bSpecialLit`),
-/// the polygon's texture, pans and vectors, and `iLightMap = iBrushPoly`. That index is into the brush model's own
-/// lightmaps, light list and shadow bits (Render's `SetupForSurf` reads `Surf.Actor->Brush` for a dynamic surface),
-/// which come along. The nodes stand in zone `zone` (the engine's dynamic nodes take the zone of the level node side
-/// they land in).
-pub fn mover_model(brush: &Model, polys: &[ue_assets::model::Poly], special_lit: bool, zone: u8) -> Model {
-    use ue_assets::model::{BspNode, BspSurf, Vert};
-    let mut m = Model { light_map: brush.light_map.clone(), light_bits: brush.light_bits.clone(), lights: brush.lights.clone(), ..Model::default() };
-    for (k, p) in polys.iter().enumerate() {
-        let mut vec = |v: [f32; 3]| {
-            m.vectors.push(v);
-            (m.vectors.len() - 1) as i32
-        };
-        let (v_normal, v_texture_u, v_texture_v) = (vec(p.normal), vec(p.texture_u), vec(p.texture_v));
-        m.points.push(p.base);
-        let p_base = (m.points.len() - 1) as i32;
-        let mut poly_flags = p.poly_flags & 0x3cff_ffff;
-        if special_lit {
-            poly_flags |= 0x10_0000;
-        }
-        m.surfs.push(BspSurf { texture: p.texture, poly_flags, p_base, v_normal, v_texture_u, v_texture_v, i_light_map: p.i_brush_poly, i_brush_poly: k as i32, pan_u: p.pan_u, pan_v: p.pan_v, actor: 0 });
-        let i_vert_pool = m.verts.len() as i32;
-        for &v in &p.vertices {
-            m.points.push(v);
-            m.verts.push(Vert { p_vertex: (m.points.len() - 1) as i32, i_side: -1 });
-        }
-        let w = p.normal[0] * p.base[0] + p.normal[1] * p.base[1] + p.normal[2] * p.base[2];
-        m.nodes.push(BspNode {
-            plane: [p.normal[0], p.normal[1], p.normal[2], w],
-            zone_mask: 0,
-            node_flags: 0,
-            i_vert_pool,
-            i_surf: k as i32,
-            i_back: -1,
-            i_front: -1,
-            i_plane: -1,
-            i_collision_bound: -1,
-            i_render_bound: -1,
-            i_zone: [zone, zone],
-            num_vertices: p.vertices.len().min(255) as u8,
-            i_leaf: [-1, -1],
-        });
-    }
-    m
-}
-
-/// A `bDynamicLightMover`'s lights (`SetupForSurf`, Render 10b06c90): not its stored list but every light permeating
-/// the mover's leaf (`Region.iLeaf`) that stands in front of the surface (`(Location - Base) . Normal > 0`) and has the
-/// mover's `bSpecialLit`, unshadowed. `lights` must be in the model's space (the side test is unchanged by the
-/// brush's frame). Writes a list per lit surface into `model.lights` and points the surface's lightmap at it; returns
-/// the light table that goes with it (`MapLighting::lights`, `None` at the separators).
-pub fn leaf_light_lists(model: &mut Model, lights: &[Light], special_lit: bool) -> Vec<Option<Light>> {
-    let mut table = Vec::new();
-    model.lights.clear();
-    for si in 0..model.surfs.len() {
-        let Some(s) = surface_of(model, si) else { continue };
-        let start = model.lights.len() as i32;
-        for l in lights {
-            let d = [l.pos[0] - s.origin[0], l.pos[1] - s.origin[1], l.pos[2] - s.origin[2]];
-            if 0.0 < d[0] * s.n[0] + d[2] * s.n[2] + d[1] * s.n[1] && l.special_lit == special_lit {
-                model.lights.push(1);
-                table.push(Some(*l));
-            }
-        }
-        model.lights.push(0);
-        table.push(None);
-        let lm = model.surfs[si].i_light_map as usize;
-        model.light_map[lm].i_light_actors = start;
-    }
-    table
 }

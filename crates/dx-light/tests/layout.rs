@@ -118,7 +118,7 @@ fn generated_atlas_is_sane() {
         max = max.max(px[0]).max(px[1]).max(px[2]);
         sum += px[0] as u64 + px[1] as u64 + px[2] as u64;
         n += 3;
-        assert_eq!(px[3] == 255 || px[3] == 0, true);
+        assert!(px[3] == 255 || px[3] == 0);
     }
     assert!(max <= 127, "channel value {max} above 127");
     let mean = sum as f64 / n as f64;

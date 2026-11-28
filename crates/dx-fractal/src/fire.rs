@@ -427,9 +427,7 @@ impl Fire {
                         let b = s[B] as i8;
                         s[Y] = Self::drift(rng, s[Y], b, vm);
                         // the vertical speed builds up (gravity)
-                        if s[TYPE] == 0x22 && b < 122 {
-                            s[B] = (b + 3) as u8;
-                        } else if s[TYPE] == 0x2a && self.global_phase & 1 != 0 && b < 124 {
+                        if (s[TYPE] == 0x22 && b < 122) || (s[TYPE] == 0x2a && self.global_phase & 1 != 0 && b < 124) {
                             s[B] = (b + 3) as u8;
                         }
                     } else {

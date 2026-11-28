@@ -7,6 +7,21 @@ version = "1.0.0-rc.2"
 edition = "2021"
 license = "MIT"
 
+# Lint policy. This is ported engine code, so the clippy suggestions that would change its arithmetic are off:
+[workspace.lints.clippy]
+# `!(a < b)` is true for NaN, like the original's x87 compare-and-branch; `a >= b` is not.
+neg_cmp_op_on_partial_ord = "allow"
+# `v < lo || v > hi` is false for NaN, `!(lo..=hi).contains(&v)` is true.
+manual_range_contains = "allow"
+# `clamp` keeps NaN and panics when lo > hi; the engine's compares always give a number.
+manual_clamp = "allow"
+# Constants keep the digits read from the DLLs (`pe.py`), even where f32 cannot hold them all.
+excessive_precision = "allow"
+# Ported loops keep the original's index form; they usually index several arrays with the same counter.
+needless_range_loop = "allow"
+# Ported functions keep the parameter lists of the functions they port.
+too_many_arguments = "allow"
+
 [profile.release]
 debug = 1
 

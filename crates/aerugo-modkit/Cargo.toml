@@ -22,3 +22,6 @@ serde_json = "1"
 [features]
 # SDL3 compiled from source and linked into the executable (release builds: no SDL3 library needed next to it)
 static-sdl = ["sdl3/build-from-source-static"]
+
+[lints]
+workspace = true

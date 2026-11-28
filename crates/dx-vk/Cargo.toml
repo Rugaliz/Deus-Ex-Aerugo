@@ -15,3 +15,6 @@ ue-bsp = { path = "../ue-bsp" }
 
 [dev-dependencies]
 ue-registry = { path = "../ue-registry" }
+
+[lints]
+workspace = true

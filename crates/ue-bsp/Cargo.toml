@@ -9,3 +9,6 @@ license.workspace = true
 ue-math = { path = "../ue-math" }
 ue-assets = { path = "../ue-assets" }
 ue-package = { path = "../ue-package" }
+
+[lints]
+workspace = true

@@ -71,6 +71,10 @@ impl Procedural {
     }
 }
 
+/// One picture an ice texture reads (glass or source): width, height, palette indices, the texture's export and
+/// its package.
+type IcePicture = (usize, usize, Vec<u8>, i32, std::rc::Rc<ue_assets::files::Loaded>);
+
 impl MapView {
     /// The texture behind an object path, if it is a procedural texture the port generates (water and fire).
     pub fn procedural_key_by_path(&self, path: &str) -> Option<(String, usize)> {
@@ -200,7 +204,7 @@ impl MapView {
         if !u.is_power_of_two() || !v.is_power_of_two() || u < 2 || v < 2 {
             return None;
         }
-        let picture = |r: i32| -> Option<(usize, usize, Vec<u8>, i32, std::rc::Rc<ue_assets::files::Loaded>)> {
+        let picture = |r: i32| -> Option<IcePicture> {
             if r == 0 {
                 return None;
             }

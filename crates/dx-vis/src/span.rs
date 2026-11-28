@@ -23,14 +23,12 @@ fn close_run(row: &mut Vec<Span>, first: usize, last: usize, a: i32, b: i32) {
     let left = (s0 < a).then_some((s0, a));
     let right = (e1 > b).then_some((b, e1));
     let keep = left.is_some() as usize + right.is_some() as usize;
-    let mut k = first;
-    for p in left.into_iter().chain(right) {
+    for (k, p) in (first..).zip(left.into_iter().chain(right)) {
         if k < last {
             row[k] = p;
         } else {
             row.insert(k, p);
         }
-        k += 1;
     }
     if first + keep < last {
         row.drain(first + keep..last);

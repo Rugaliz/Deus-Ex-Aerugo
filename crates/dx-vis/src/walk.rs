@@ -630,12 +630,12 @@ pub fn walk_lit(world: &World, f: &Frame, sprites: &[Sprite], lights: &[DynLight
                                             // the sky zone seen through the backdrop, from the sky zone actor; the
                                             // surface itself is not drawn
                                             let coords = sky_coords(f, &sky);
-                                            create_child(&mut children, f, &drawn, sky.zone, 0, f.mirror, f.near_clip, coords, bounds);
+                                            create_child(&mut children, f, drawn, sky.zone, 0, f.mirror, f.near_clip, coords, bounds);
                                             draw_it = false;
                                         } else if flags & PF_MIRRORED != 0 && f.recursion < MAX_RECURSION && world.player_ctrl {
                                             if flags & PF_TRANSLUCENT == 0 || world.shiny_surfaces {
                                                 let (coords, near) = mirror_coords(f, sn.plane);
-                                                create_child(&mut children, f, &drawn, z as u8, 0, -f.mirror, near, coords, bounds);
+                                                create_child(&mut children, f, drawn, z as u8, 0, -f.mirror, near, coords, bounds);
                                                 list = 0;
                                                 if !see_through {
                                                     // an opaque mirror: nothing of it is drawn (software), or drawn
@@ -661,7 +661,7 @@ pub fn walk_lit(world: &World, f: &Frame, sprites: &[Sprite], lights: &[DynLight
                                                 if zb != 0 {
                                                     seen_mask |= 1u64 << zb;
                                                     vis.zones |= 1u64 << zb;
-                                                    span[zb].merge_with(&drawn);
+                                                    span[zb].merge_with(drawn);
                                                 }
                                             }
                                         }

@@ -106,44 +106,12 @@ pub fn bound_visible(f: &Frame, min: Vec3, max: Vec3, span: Option<&SpanBuffer>)
     Some(b)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn frame() -> Frame {
-        Frame::new([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], 90.0, 100, 100)
-    }
-
-    #[test]
-    fn boxes_ahead_behind_and_around_the_camera() {
-        let f = frame();
-        let b = bound_visible(&f, [90.0, -10.0, -10.0], [110.0, 10.0, 10.0], None).expect("ahead");
-        // nearest face at x 90: +-10 units -> 50 +- 5.6 px; farther face smaller
-        assert!((b.min_x - 44.0).abs() <= 1.0 && (b.max_x - 55.0).abs() <= 1.0, "{b:?}");
-        assert!((b.min_z - 90.0).abs() < 1e-3);
-        assert!(bound_visible(&f, [-110.0, -10.0, -10.0], [-90.0, 10.0, 10.0], None).is_none(), "behind");
-        assert!(bound_visible(&f, [90.0, 200.0, -10.0], [110.0, 220.0, 10.0], None).is_none(), "off to the side");
-        let around = bound_visible(&f, [-5.0, -5.0, -5.0], [5.0, 5.0, 5.0], Some(&SpanBuffer::alloc(0, 100))).expect("inside");
-        assert_eq!((around.max_x, around.max_y), (100.0, 100.0));
-    }
-
-    #[test]
-    fn a_box_straddling_the_side_reaches_the_screen_edge_and_is_tested_in_the_span_buffer() {
-        let f = frame();
-        let b = bound_visible(&f, [50.0, 40.0, -10.0], [100.0, 200.0, 10.0], None).expect("partly in view");
-        assert_eq!(b.max_x, 100.0);
-        let mut zone = SpanBuffer::for_screen(100, 100);
-        zone.close_rect(0, 0, 100, 100);
-        assert!(bound_visible(&f, [50.0, 40.0, -10.0], [100.0, 200.0, 10.0], Some(&zone)).is_none(), "hidden");
-    }
-}
-
-/// Render bounds that hold what each subtree holds (an Aerugo repair, not the original's behaviour). The editor's
-/// `bspBuildBounds` leaves some nodes of the shipped maps with a box that misses part of their subtree (the Helibase
-/// stairs: node 3159's box ends at y 200 while its subtree's walls reach y 480; others are empty and flagged invalid),
-/// and `BoundVisible` then skips whole rooms and the doors filtered into them from most views, in the original too.
-///
-/// `static_subtree_bounds` is made once per map; `repaired_render_bounds` per change of the movers' fragments.
+// Render bounds that hold what each subtree holds (an Aerugo repair, not the original's behaviour). The editor's
+// `bspBuildBounds` leaves some nodes of the shipped maps with a box that misses part of their subtree (the Helibase
+// stairs: node 3159's box ends at y 200 while its subtree's walls reach y 480; others are empty and flagged invalid),
+// and `BoundVisible` then skips whole rooms and the doors filtered into them from most views, in the original too.
+//
+// `static_subtree_bounds` is made once per map; `repaired_render_bounds` per change of the movers' fragments.
 
 fn grow(b: &mut Option<(Vec3, Vec3)>, lo: Vec3, hi: Vec3) {
     match b {
@@ -160,7 +128,7 @@ fn grow(b: &mut Option<(Vec3, Vec3)>, lo: Vec3, hi: Vec3) {
 fn polygon_box(model: &ue_assets::model::Model, i: usize) -> Option<(Vec3, Vec3)> {
     let nd = &model.nodes[i];
     let mut b = None;
-    for k in 0..nd.num_vertices.max(0) as i32 {
+    for k in 0..nd.num_vertices as i32 {
         if let Some(p) = model.verts.get((nd.i_vert_pool + k) as usize).and_then(|v| model.points.get(v.p_vertex as usize)) {
             grow(&mut b, *p, *p);
         }
@@ -254,4 +222,36 @@ pub fn repaired_render_bounds(model: &ue_assets::model::Model, first_dynamic_sur
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame() -> Frame {
+        Frame::new([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], 90.0, 100, 100)
+    }
+
+    #[test]
+    fn boxes_ahead_behind_and_around_the_camera() {
+        let f = frame();
+        let b = bound_visible(&f, [90.0, -10.0, -10.0], [110.0, 10.0, 10.0], None).expect("ahead");
+        // nearest face at x 90: +-10 units -> 50 +- 5.6 px; farther face smaller
+        assert!((b.min_x - 44.0).abs() <= 1.0 && (b.max_x - 55.0).abs() <= 1.0, "{b:?}");
+        assert!((b.min_z - 90.0).abs() < 1e-3);
+        assert!(bound_visible(&f, [-110.0, -10.0, -10.0], [-90.0, 10.0, 10.0], None).is_none(), "behind");
+        assert!(bound_visible(&f, [90.0, 200.0, -10.0], [110.0, 220.0, 10.0], None).is_none(), "off to the side");
+        let around = bound_visible(&f, [-5.0, -5.0, -5.0], [5.0, 5.0, 5.0], Some(&SpanBuffer::alloc(0, 100))).expect("inside");
+        assert_eq!((around.max_x, around.max_y), (100.0, 100.0));
+    }
+
+    #[test]
+    fn a_box_straddling_the_side_reaches_the_screen_edge_and_is_tested_in_the_span_buffer() {
+        let f = frame();
+        let b = bound_visible(&f, [50.0, 40.0, -10.0], [100.0, 200.0, 10.0], None).expect("partly in view");
+        assert_eq!(b.max_x, 100.0);
+        let mut zone = SpanBuffer::for_screen(100, 100);
+        zone.close_rect(0, 0, 100, 100);
+        assert!(bound_visible(&f, [50.0, 40.0, -10.0], [100.0, 200.0, 10.0], Some(&zone)).is_none(), "hidden");
+    }
 }

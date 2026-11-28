@@ -14,3 +14,6 @@ static-sdl = ["sdl3/build-from-source-static"]
 [dev-dependencies]
 ue-assets = { path = "../ue-assets" }
 ue-package = { path = "../ue-package" }
+
+[lints]
+workspace = true

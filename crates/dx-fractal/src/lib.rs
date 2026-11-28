@@ -63,6 +63,7 @@ impl Rng {
         Rng { bytes, cursor: 0 }
     }
 
+    #[allow(clippy::should_implement_trait)] // an endless generator, not an iterator
     pub fn next(&mut self) -> u32 {
         let word = |b: &[u8; 512], at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
         let read = (self.cursor + 0x80) & 0xfc;

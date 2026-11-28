@@ -7,3 +7,6 @@ description = "Ini files (configuration) and .int files (localised text) of the 
 
 [dependencies]
 ue-package = { path = "../ue-package" }
+
+[lints]
+workspace = true

@@ -57,7 +57,7 @@ impl Ice {
         let hs = (self.horiz_pan_speed.wrapping_add(0x80) as i8) as f32 * dt;
         self.u_displace -= hs + hs;
         let vs = (self.vert_pan_speed.wrapping_add(0x80) as i8) as f32 * dt;
-        self.v_displace = vs + vs + self.v_displace;
+        self.v_displace += vs + vs;
         let freq = (self.frequency as i32 + 1) as f32 as f64;
         let amp = (self.amplitude as i32 + 1) as f32;
         let wave = |scale: f32, cos: bool| -> f32 {

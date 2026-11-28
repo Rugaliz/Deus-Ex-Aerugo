@@ -8,3 +8,6 @@ license.workspace = true
 [dependencies]
 ue-math = { path = "../ue-math" }
 ue-package = { path = "../ue-package" }
+
+[lints]
+workspace = true

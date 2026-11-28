@@ -19,6 +19,8 @@ use ue_assets::model::{BspNode, BspSurf, Model, Vert};
 use ue_bsp::{safe_normal, Coords};
 
 use ue_math::Vec3;
+/// A mover as the tracker sees it: its placement and its brush's polygons there.
+type MoverState = (Mover, Vec<Poly>);
 
 /// `FPoly::VERTEX_THRESHOLD`: the filter halves polygons with this many vertices or more.
 const VERTEX_THRESHOLD: usize = 14;
@@ -134,15 +136,15 @@ impl Tracker {
 
     /// `Update(Actor)`: redoes `mover` (and whatever hangs below its nodes) when it moved since it was last added.
     /// `others` gives the current state of any other mover by id (needed when it hangs below).
-    pub fn update(&mut self, model: &mut Model, mover: &(Mover, Vec<Poly>), others: &dyn Fn(u32) -> Option<(Mover, Vec<Poly>)>) {
+    pub fn update(&mut self, model: &mut Model, mover: &(Mover, Vec<Poly>), others: &dyn Fn(u32) -> Option<MoverState>) {
         let Some(b) = self.brushes.iter().position(|x| x.id == mover.0.id) else { return };
         if self.brushes[b].old == (mover.0.location, mover.0.rotation) {
             return;
         }
-        let cache: std::cell::RefCell<std::collections::HashMap<usize, Option<(Mover, Vec<Poly>)>>> = Default::default();
+        let cache: std::cell::RefCell<std::collections::HashMap<usize, Option<MoverState>>> = Default::default();
         let ids: Vec<u32> = self.brushes.iter().map(|x| x.id).collect();
         // the listed brush's state comes from `mover`, the others from `others`
-        let lookup = |i: usize| -> Option<(Mover, Vec<Poly>)> {
+        let lookup = |i: usize| -> Option<MoverState> {
             if i == b {
                 return Some(mover.clone());
             }

@@ -99,7 +99,7 @@ pub fn fast_inv_sqrt(x: f32) -> f32 {
 /// The mask of one light (10b02650): the shadow bits (`ceil(w / 8)` bytes per row, LSB first) filtered by the 3x3
 /// kernel, one byte per texel, rows `ceil(w / 8) * 8` apart; 127 everywhere for a light without bits.
 pub fn mask_buffer(bits: Option<&[u8]>, w: usize, h: usize) -> Vec<u8> {
-    let bpr = (w + 7) / 8;
+    let bpr = w.div_ceil(8);
     let stride = bpr * 8;
     let Some(bits) = bits else { return vec![0x7f; stride * h] };
     let t = tables();
@@ -246,18 +246,15 @@ fn entry(l: &Light, s: &Surface) -> Entry {
 fn spatial(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &[u8], out: &mut [u8], time: f32) {
     let (o, us, vs) = frame;
     let t = tables();
-    let mstride = (s.w + 7) / 8 * 8;
+    let mstride = s.w.div_ceil(8) * 8;
     let [u0, u1, v0, v1] = e.rect;
     let (u0f, v0f) = (u0 as f32, v0 as f32);
     match e.effect {
         LE_SEARCHLIGHT | LE_SLOW_WAVE | LE_FAST_WAVE | LE_DISCO | LE_ROTOR => animated(e, s, frame, mask, out, time),
         LE_STATIC_SPOT | LE_SPOTLIGHT | LE_NON_INCIDENCE | LE_SHELL | LE_CYLINDER => {
-            // float stepping from the rectangle's first texel
-            let mut start = if matches!(e.effect, LE_STATIC_SPOT | LE_SPOTLIGHT) {
-                [(v0f * vs[0] + o[0]) + u0f * us[0], (o[1] + v0f * vs[1]) + u0f * us[1], (v0f * vs[2] + o[2]) + u0f * us[2]]
-            } else {
-                [(vs[0] * v0f + o[0]) + us[0] * u0f, (vs[1] * v0f + o[1]) + us[1] * u0f, (v0f * vs[2] + o[2]) + u0f * us[2]]
-            };
+            // float stepping from the rectangle's first texel (the effects' asm orders the products' operands
+            // differently, which gives the same floats)
+            let mut start = [(v0f * vs[0] + o[0]) + u0f * us[0], (o[1] + v0f * vs[1]) + u0f * us[1], (v0f * vs[2] + o[2]) + u0f * us[2]];
             // spot: cone cosine c, 1 / (1 - c), c / (1 - c), c^2
             let c = 1.0 - e.cone as f32 * (1.0 / 256.0);
             let r1 = 1.0 / (1.0 - c);
@@ -363,7 +360,7 @@ fn animated(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &[u8], out: &mut 
     use std::f64::consts::PI;
     let (o, us, vs) = frame;
     let t = tables();
-    let mstride = (s.w + 7) / 8 * 8;
+    let mstride = s.w.div_ceil(8) * 8;
     let [u0, u1, v0, v1] = e.rect;
     let (u0f, v0f) = (u0 as f32, v0 as f32);
     let mut start = [(vs[0] * v0f + o[0]) + us[0] * u0f, (vs[1] * v0f + o[1]) + us[1] * u0f, (v0f * vs[2] + o[2]) + u0f * us[2]];
@@ -543,44 +540,42 @@ impl Chord {
 /// 0..1. `skip` is the light manager's persistent "ray misses" shortcut flag (10b4ea00), shared by surfaces and actors.
 fn fog_chord(dot: f32, v2: f32, c: &Chord, skip: &mut bool) -> f32 {
     let mut val = 0.0f32;
-    if c.inside || !dot.is_sign_negative() {
-        if !*skip || v2 * c.l2 - dot * dot <= v2 * c.r2 {
-            let h2 = c.l2 - (dot * dot) / v2;
-            if h2 <= c.r2 {
-                *skip = false;
-                let vl = fast_sqrt(v2);
-                let t = dot / vl;
-                let w = fast_sqrt(c.r2 - h2);
-                let d = t - vl;
-                let (mut lo, mut hi, mut full) = (-w, t, false);
-                if t <= w {
-                    if -w <= d {
-                        lo = d;
-                    }
-                } else {
-                    hi = w;
-                    if -w <= d {
-                        lo = d;
-                    } else {
-                        full = true;
-                    }
-                }
-                if lo < hi {
-                    let a = h2 * c.inv_r2;
-                    let hn = hi * c.inv_r;
-                    let v = if full {
-                        let v = ((3.0 - a * 3.0) - hn * hn) * hn * c.b;
-                        v + v
-                    } else {
-                        let ln = lo * c.inv_r;
-                        let a3 = 3.0 - a * 3.0;
-                        ((a3 - hn * hn) * hn - (a3 - ln * ln) * ln) * c.b
-                    };
-                    val = if v >= 0.0 { if v.to_bits() > 0x3f7f_ffff { 1.0 } else { v } } else { 0.0 };
+    if (c.inside || !dot.is_sign_negative()) && (!*skip || v2 * c.l2 - dot * dot <= v2 * c.r2) {
+        let h2 = c.l2 - (dot * dot) / v2;
+        if h2 <= c.r2 {
+            *skip = false;
+            let vl = fast_sqrt(v2);
+            let t = dot / vl;
+            let w = fast_sqrt(c.r2 - h2);
+            let d = t - vl;
+            let (mut lo, mut hi, mut full) = (-w, t, false);
+            if t <= w {
+                if -w <= d {
+                    lo = d;
                 }
             } else {
-                *skip = true;
+                hi = w;
+                if -w <= d {
+                    lo = d;
+                } else {
+                    full = true;
+                }
             }
+            if lo < hi {
+                let a = h2 * c.inv_r2;
+                let hn = hi * c.inv_r;
+                let v = if full {
+                    let v = ((3.0 - a * 3.0) - hn * hn) * hn * c.b;
+                    v + v
+                } else {
+                    let ln = lo * c.inv_r;
+                    let a3 = 3.0 - a * 3.0;
+                    ((a3 - hn * hn) * hn - (a3 - ln * ln) * ln) * c.b
+                };
+                val = if v >= 0.0 { if v.to_bits() > 0x3f7f_ffff { 1.0 } else { v } } else { 0.0 };
+            }
+        } else {
+            *skip = true;
         }
     }
     val
