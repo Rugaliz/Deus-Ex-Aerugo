@@ -222,6 +222,7 @@ relies on is ported from the original program and checked against it.
 
 | Crate | What it does |
 |---|---|
+| `ue-math` | The engine maths the other crates share: vector helpers and the sine table |
 | `ue-package` | Unreal Engine 1 package files (`.u`, `.dx`, `.utx`, ...) |
 | `ue-registry` | Classes, properties, functions, states and defaults of the script packages |
 | `ue-assets` | Textures, palettes, meshes, sounds, music, fonts and levels |
@@ -236,6 +237,7 @@ relies on is ported from the original program and checked against it.
 | `dx-audio` | Sound decoding, the positional mixer, tracker music and the output device |
 | `dx-input` | Key bindings, aliases and input processing |
 | `dx-play` | The game executable |
+| `aerugo-modkit` | `deusex-modkit`: shows and exports the game's models and textures, turns edited models into mods |
 
 `aerugo/` holds the engine's own small UnrealScript package (the extra settings menus), built into the executable.
 Tests run against your game data: `DEUSEX_DIR="/path/to/Deus Ex" cargo test --release` (without `DEUSEX_DIR` the
