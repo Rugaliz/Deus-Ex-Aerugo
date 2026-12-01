@@ -2,7 +2,12 @@
 
 A new engine for **Deus Ex** (2000) that lets you play the original game on today's Windows and Linux PCs. You keep
 your own copy of the game; Aerugo only replaces the old program that runs it. Missions, characters, story and
-gameplay are exactly the original's, because Aerugo runs the game's own scripts and data unchanged.
+gameplay are the original's, because Aerugo runs the game's own scripts and data; the few things it repairs are
+[listed below](#fixes-to-the-original-game).
+
+> **Version 1.0. The whole game is playable from start to finish**: the intro, the training, every mission and all
+> three endings have been played through, and most of the bugs found on the way are fixed. If you find one, please tell
+> us in the [issues](https://github.com/Rugaliz/Deus-Ex-Aerugo/issues).
 
 ## What you get
 
@@ -31,16 +36,16 @@ gameplay are exactly the original's, because Aerugo runs the game's own scripts 
   system's own audio quality, and a loudness control (*Sound* settings) that keeps rooms full of machines from getting
   too loud; *Original* mixes as the original game. A dialogue line cut short (skipped, or ended by the next) fades out
   instead of clicking. The original's sound and music engine is recreated faithfully.
-- **The original's bugs fixed.** A few defects of the original game and its maps that get in the way of playing are
-  fixed; everything else plays exactly as the original (see *Fixes to the original game* below).
+- **The original's bugs fixed.** Defects of the original game and its maps that get in the way of playing or break the
+  story are fixed; everything else plays exactly as the original (see *Fixes to the original game* below).
+- **Your saves last.** Every version of Aerugo loads the saves of the versions before it (from 0.3.0 on), and a game
+  saved by the original can be continued (`--import-save`, see *How to install*).
 - **Leaves your game alone.** Settings and saves go to your user folder, never into the game folder, so the original
   game keeps working side by side.
 - **Easy mods.** Drop texture packs, models and other mods into a `Mods` folder as zip files; no installers, no
   overwritten game files. A mod kit to view, export and re-import the game's models and textures comes with it.
 
-> **Status: 1.0 release candidate. The whole game has been played through** (the intro, the training, every
-> mission and all three endings). Bug reports are welcome in the
-> [issues](https://github.com/Rugaliz/Deus-Ex-Aerugo/issues).
+Aerugo plays the single player game only; *Multiplayer* is greyed out in the main menu.
 
 ## Playing with a controller
 
@@ -62,8 +67,8 @@ Plug it in at any time; nothing has to be turned on. The names are an Xbox pad's
 | Back, Start | Goals, menu | Back |
 
 In a text field (a computer's login, say) the d-pad writes: right adds a letter, up and down change it, left takes it
-away, and A confirms. The buttons for play can be changed in the *Settings* menu's key screen. If you have changed keys
-there before, your own layout stays as it is.
+away, and A confirms. The buttons for play can be changed in *Settings → Keyboard/Mouse*. If you have changed keys there
+before, your own layout stays as it is.
 
 ## Fixes to the original game
 
@@ -123,16 +128,22 @@ original game really does it:
 You need:
 - **Deus Ex: Game of the Year Edition** from Steam or GOG, installed.
 - A 64-bit **Windows 10/11** or **Linux** PC.
-- A graphics card with **Vulkan 1.3**: almost any card from 2016 or later, with an up-to-date driver.
+- A graphics card with **Vulkan 1.3**: almost any card from 2016 or later, with an up-to-date driver. The ray-traced
+  options also need a card with ray tracing (NVIDIA RTX, AMD RX 6000 or newer, Intel Arc).
+- On Linux, glibc 2.34 or newer (Ubuntu 22.04, Debian 12, Fedora 35 or later).
 
 Then:
 1. Download the file for your system from the [releases page](https://github.com/Rugaliz/Deus-Ex-Aerugo/releases):
    the `.zip` for Windows, the `.tar.gz` for Linux.
 2. Open your Deus Ex folder, the one that contains `System` and `Maps`. On Steam: right-click Deus Ex in your library,
    then *Manage* → *Browse local files*. On GOG Galaxy: *More* → *Manage installation* → *Show folder*.
-3. Unpack the download and copy **`deus_ex_aerugo.exe`** (Windows) or **`deus_ex_aerugo`** (Linux) into that folder.
+3. Unpack the download and copy **`deus_ex_aerugo.exe`** (Windows) or **`deus_ex_aerugo`** (Linux) into that folder. If
+   you want the mod kit, put `deusex-modkit` beside it.
 4. Double-click it to play (on Linux you can also run `./deus_ex_aerugo` in that folder). Windows may warn that the program is
    from an unknown publisher (it is not code-signed): choose *More info* → *Run anyway*.
+
+**Updating:** copy the new file over the old one; your settings and saves stay. Up to 1.0 RC2 the program was called
+`deusex` (`deusex.exe`): delete that file, and point shortcuts and Steam launch options at the new name.
 
 Your settings and saves are kept in `%APPDATA%\deus-ex-aerugo` (Windows) or `~/.config/deus-ex-aerugo` (Linux). To
 uninstall, delete the file you copied, and that folder if you want your saves gone too. That folder also holds
@@ -155,8 +166,8 @@ change the order). To switch a mod off without deleting it, start its name with 
   that texture. To get every texture of the game already named that way, run `deus_ex_aerugo --export-textures <folder>` in
   the game folder, edit or upscale what you like, and put the result in `Mods`.
 - **Your own models:** a model edited with the mod kit (below), placed at `Meshes/<Package>/<Name>.aemesh` inside the
-  mod, replaces that model's shape (for example `Meshes/DeusExItems/GEPGun.aemesh` for the GEP gun in your hands). The
-  model keeps its animations, textures and everything the game does with it; only its vertices and faces change, in
+  mod, replaces that model's shape (for example `Meshes/DeusExDeco/CrateUnbreakableLarge.aemesh` for the large metal
+  crate). The model keeps its animations, textures and everything the game does with it; only its vertices and faces change, in
   every animation frame. A replacement whose number of animation frames does not match the game's is left out (the
   game writes why in its log).
 
