@@ -800,6 +800,13 @@ impl Offscreen {
 
     /// Transitions to attachment layouts and starts dynamic rendering, clearing colour and depth.
     pub fn begin(&self, cx: &Context, cb: vk::CommandBuffer, clear: [f32; 4]) {
+        self.begin_scene(cx, cb, clear, true);
+    }
+
+    /// `begin`; `resolve` false: the samples are not averaged into the picture at the end of this first part, for a
+    /// scene whose next `pause` is followed by a `resume` before anything reads the picture (the ray-traced passes read
+    /// the depth only, and every later part ends with the average).
+    pub fn begin_scene(&self, cx: &Context, cb: vk::CommandBuffer, clear: [f32; 4], resolve: bool) {
         let barrier = |image, aspect, new, dst_stage, dst_access| {
             vk::ImageMemoryBarrier2::default()
                 .image(image)
@@ -831,13 +838,13 @@ impl Offscreen {
             ));
         }
         unsafe { cx.device.cmd_pipeline_barrier2(cb, &vk::DependencyInfo::default().image_memory_barriers(&barriers)) };
-        self.start(cx, cb, Some(clear));
+        self.start(cx, cb, Some(clear), resolve);
     }
 
     /// Starts dynamic rendering into the attachments (in their attachment layouts): clearing them, or going on with what
     /// they hold (`None`, after `pause`: the frame's last part, whose samples and depth are not kept and whose depth is
     /// not resolved again).
-    fn start(&self, cx: &Context, cb: vk::CommandBuffer, clear: Option<[f32; 4]>) {
+    fn start(&self, cx: &Context, cb: vk::CommandBuffer, clear: Option<[f32; 4]>, resolve: bool) {
         let load = if clear.is_some() { vk::AttachmentLoadOp::CLEAR } else { vk::AttachmentLoadOp::LOAD };
         let keep = self.keep && clear.is_some();
         // the samples are kept after a `resume` too: the scene may stop again (the ray-traced passes, then the bloom)
@@ -856,12 +863,10 @@ impl Offscreen {
         // multisampled: drawn into the samples, averaged into the picture when rendering ends (the samples kept when
         // the scene goes on after a pause)
         if let Some((_, view, _)) = self.msaa {
-            color_att = color_att
-                .image_view(view)
-                .store_op(if keep_samples { vk::AttachmentStoreOp::STORE } else { vk::AttachmentStoreOp::DONT_CARE })
-                .resolve_mode(vk::ResolveModeFlags::AVERAGE)
-                .resolve_image_view(self.color_view)
-                .resolve_image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL);
+            color_att = color_att.image_view(view).store_op(if keep_samples { vk::AttachmentStoreOp::STORE } else { vk::AttachmentStoreOp::DONT_CARE });
+            if resolve || !keep_samples {
+                color_att = color_att.resolve_mode(vk::ResolveModeFlags::AVERAGE).resolve_image_view(self.color_view).resolve_image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL);
+            }
         }
         let color_att = [color_att];
         let mut depth_att = vk::RenderingAttachmentInfo::default()
@@ -955,7 +960,7 @@ impl Offscreen {
             );
         }
         unsafe { cx.device.cmd_pipeline_barrier2(cb, &vk::DependencyInfo::default().image_memory_barriers(&barriers)) };
-        self.start(cx, cb, None);
+        self.start(cx, cb, None, true);
     }
 
     /// Clears the depth buffer inside the current rendering scope (between the sky pass and the world pass).

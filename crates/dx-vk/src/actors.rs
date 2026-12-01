@@ -275,6 +275,12 @@ pub fn posed_vertices(lod: &ue_assets::mesh::LodMesh, d: &ActorDraw) -> Vec<[f32
     pose.iter().map(|&q| c.transform_point(q)).collect()
 }
 
+/// The corners of face `f` in `pose` (a frame's vertices, the special ones first: wedges count from the model's own).
+pub fn face_corners(lod: &ue_assets::mesh::LodMesh, pose: &[[f32; 3]], f: &ue_assets::mesh::Face) -> [Option<[f32; 3]>; 3] {
+    let special = lod.special_verts();
+    f.wedge.map(|w| lod.wedges.get(w as usize).and_then(|w| pose.get(w.vertex as usize + special)).copied())
+}
+
 /// Column-major `a * b`.
 pub fn mat_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
     let mut o = [0.0; 16];
@@ -746,7 +752,6 @@ impl ActorRenderer {
         let Some(Some(mesh)) = self.meshes.get(&d.mesh) else { return };
         let lod = &mesh.data.lod;
         let pose = posed_vertices(lod, d);
-        let corner = |i: usize| pose.get(i).copied();
         // per texture slot: whether the texture is masked and its mask (environment-mapped faces: the environment map)
         let slots = lod.mesh.textures.len().max(1);
         let slot_info = |slot: usize, flags: u32| -> (bool, Option<u32>) {
@@ -769,15 +774,13 @@ impl ActorRenderer {
         };
         if mesh.data.plain {
             for t in &lod.mesh.tris {
-                push(t.poly_flags, t.texture_index as usize, t.vertex.map(|v| corner(v as usize)), t.uv);
+                push(t.poly_flags, t.texture_index as usize, t.vertex.map(|v| pose.get(v as usize).copied()), t.uv);
             }
         } else {
             for f in &lod.faces {
                 let [flags, slot] = lod.materials.get(f.material as usize).copied().unwrap_or([0, 0]);
-                let w = |k: usize| lod.wedges.get(f.wedge[k] as usize);
-                let p = std::array::from_fn(|k| w(k).and_then(|w| corner(w.vertex as usize)));
-                let uv = std::array::from_fn(|k| w(k).map(|w| w.uv).unwrap_or([0, 0]));
-                push(flags, slot as usize, p, uv);
+                let uv = std::array::from_fn(|k| lod.wedges.get(f.wedge[k] as usize).map(|w| w.uv).unwrap_or([0, 0]));
+                push(flags, slot as usize, face_corners(lod, &pose, f), uv);
             }
         }
     }

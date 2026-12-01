@@ -175,11 +175,14 @@ fn record_scene(cx: &Context, world: &World, movers: Movers, actors_gpu: &mut Ac
     // `UGameEngine::Draw` (1038f110) locks the viewport with `LOCKR_ClearScreen` (`or al, 1`) and a screen clear of
     // `FPlane(0,0,0,0)`: every frame starts black, and black is what shows where nothing is drawn (behind a masked
     // grate over solid space). `DX_CLEAR_MAGENTA` makes such holes stand out.
-    target.begin(cx, cb, if std::env::var_os("DX_CLEAR_MAGENTA").is_some() { [1.0, 0.0, 1.0, 1.0] } else { [0.0, 0.0, 0.0, 1.0] });
+    let clear = if std::env::var_os("DX_CLEAR_MAGENTA").is_some() { [1.0, 0.0, 1.0, 1.0] } else { [0.0, 0.0, 0.0, 1.0] };
     // the scene frame (`XRootWindow::PreRender`): the whole target, a render viewport, or nothing at all
     let r = rect.unwrap_or([0, 0, target.width, target.height]);
     let r = [r[0].min(target.width), r[1].min(target.height), r[2].min(target.width.saturating_sub(r[0])), r[3].min(target.height.saturating_sub(r[1]))];
-    if r[2] > 0 && r[3] > 0 {
+    // (the ray-traced passes stop the scene first, and read its depth only)
+    let has_world = r[2] > 0 && r[3] > 0;
+    target.begin_scene(cx, cb, clear, !(has_world && rt.is_some()));
+    if has_world {
         if rect.is_some() {
             unsafe {
                 cx.device.cmd_set_viewport(cb, 0, &[vk::Viewport { x: r[0] as f32, y: (r[1] + r[3]) as f32, width: r[2] as f32, height: -(r[3] as f32), min_depth: 0.0, max_depth: 1.0 }]);

@@ -132,3 +132,31 @@ fn shipped_meshes_face_outward_and_hidden_faces_are_dropped() {
         }
     }
 }
+
+/// The faces the ray queries are traced against are the drawn ones: every triangle drawn of a character close by (all
+/// its vertices, the special ones skipped) is among `face_corners`' of the same pose.
+#[test]
+fn the_shadow_mesh_is_the_drawn_mesh() {
+    let Some(g) = std::env::var_os("DEUSEX_DIR").map(PathBuf::from) else { return };
+    let mut view = dx_soft::MapView::open(&g, "01_NYC_UNATCOIsland").unwrap();
+    for path in ["DeusExCharacters.GM_Jumpsuit", "DeusExCharacters.GM_Trench", "DeusExDeco.CrateUnbreakableLarge"] {
+        let m = view.mesh_data(path).unwrap_or_else(|| panic!("{path}"));
+        let lod = &m.lod;
+        let pose = lod.frame_positions(0);
+        let key = |t: [[f32; 3]; 3]| {
+            let mut k = t.map(|v| v.map(f32::to_bits));
+            k.sort();
+            k
+        };
+        let traced: std::collections::HashSet<_> = lod.faces.iter().map(|f| key(dx_vk::actors::face_corners(lod, &pose, f).map(|c| c.expect("a vertex of the frame")))).collect();
+        // the eye right beside the mesh: the full level of detail
+        let eye = [60.0, 0.0, 0.0];
+        let mview = dx_vk::lodmesh::MeshView { eye, forward: [-1.0, 0.0, 0.0], fov_deg: 90.0, frame_x: 1920.0 };
+        let actor = dx_vk::lodmesh::MeshActor { location: [0.0; 3], draw_scale: 1.0, lod_bias: 100.0, fatness: 128, flags: 0, glow: 0.5 };
+        let drawn = dx_vk::lodmesh::build(lod, &pose, &mview, &actor, None);
+        assert!(!drawn.is_empty(), "{path}");
+        for t in &drawn {
+            assert!(traced.contains(&key(t.corners.map(|c| c.pos))), "{path}: a drawn triangle is not traced");
+        }
+    }
+}
