@@ -17,6 +17,7 @@ mod canvas;
 mod draw_lists;
 mod lighting;
 mod markers;
+pub mod pad;
 mod subviews;
 mod texture_anim;
 mod third_person;

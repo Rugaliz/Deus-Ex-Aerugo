@@ -135,8 +135,42 @@ impl Session {
         took
     }
 
+    /// A typed character through `UEngine::Key`: the console's `KeyType`, then the root when it handles the keyboard.
+    /// True when either took it.
+    pub fn type_char(&mut self, ch: char) -> bool {
+        if self.console_key_type(ch) {
+            return true;
+        }
+        if self.ui_wants_keyboard() {
+            self.ui_char(ch);
+            return true;
+        }
+        false
+    }
+
+    /// Moves the window system's cursor by `step` (screen heights) from where it is; `at` is where this left it last,
+    /// with the fraction the window system does not keep. Returns the new place.
+    pub fn ui_move_cursor(&mut self, at: (f32, f32), step: (f32, f32)) -> (f32, f32) {
+        let root = self.vm.ui_root(self.player);
+        if root == 0 {
+            return at;
+        }
+        let [_, _, rw, rh] = self.vm.ui_geometry(root);
+        // moved by something else meanwhile (the mouse, a script): on from there
+        let now = self.ui_cursor();
+        let (x, y) = if (at.0.trunc(), at.1.trunc()) == now { at } else { now };
+        let (x, y) = ((x + step.0 * rh).clamp(0.0, (rw - 1.0).max(0.0)), (y + step.1 * rh).clamp(0.0, (rh - 1.0).max(0.0)));
+        self.vm.ui_mouse_position(self.player, x, y);
+        for code in [0xE4u8, 0xE5] {
+            self.ui_axis(code);
+        }
+        // (the pointer of the system stays where it is until the mouse moves)
+        self.ui_mouse_last = Some(self.ui_cursor());
+        (x, y)
+    }
+
     /// The window system's cursor, in root window units.
-    pub(crate) fn ui_cursor(&self) -> (f32, f32) {
+    pub fn ui_cursor(&self) -> (f32, f32) {
         let root = self.vm.ui_root(self.player);
         (self.vm.ui_float(root, "mouseX"), self.vm.ui_float(root, "mouseY"))
     }

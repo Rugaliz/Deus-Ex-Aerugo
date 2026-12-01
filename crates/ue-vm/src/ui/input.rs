@@ -773,6 +773,87 @@ impl Vm {
         false
     }
 
+    // ---- for a game controller (`dx_play::pad`) ---------------------------------------------------------------
+
+    /// The window that gets the keys (`HandleVirtualKeyboard`: the focused one, else the topmost modal) or the nearest
+    /// one above it of class `class`; 0 for none.
+    fn ui_key_window_of(&self, pawn: u32, class: &str) -> u32 {
+        let root = self.ui_player_root(pawn);
+        let Some(class) = self.reg.class_by_name(class).filter(|_| root != 0) else { return 0 };
+        let focus = self.wo_pub(root, "focusWindow");
+        let mut win = if focus != 0 { focus } else { self.ui_current_modal(root) };
+        while win != 0 && !self.class_of(win).is_some_and(|c| self.is_a(c, class)) {
+            win = self.wo_pub(win, "winParent");
+        }
+        win
+    }
+
+    /// The focused window when it is of class `class`, else 0.
+    fn ui_focus_of(&self, pawn: u32, class: &str) -> u32 {
+        let root = self.ui_player_root(pawn);
+        let focus = if root == 0 { 0 } else { self.wo_pub(root, "focusWindow") };
+        if focus != 0 && self.ui_key_window_of(pawn, class) == focus { focus } else { 0 }
+    }
+
+    /// Has a button the keyboard focus?
+    pub fn ui_button_has_focus(&self, pawn: u32) -> bool {
+        self.ui_focus_of(pawn, "ButtonWindow") != 0
+    }
+
+    /// Has a text field the keyboard focus that the player writes in? (A saved game's name is not asked for: its list
+    /// moves with the arrow keys from that field.)
+    pub fn ui_text_field_has_focus(&self, pawn: u32) -> bool {
+        let w = self.ui_focus_of(pawn, "EditWindow");
+        w != 0 && self.wb_pub(w, "bEditable") && self.ui_focus_of(pawn, "MenuUILoadSaveEditWindow") == 0
+    }
+
+    /// The character before the insertion point of the text field with the focus.
+    pub fn ui_text_before_insertion(&self, pawn: u32) -> Option<char> {
+        let w = self.ui_focus_of(pawn, "EditWindow");
+        if w == 0 {
+            return None;
+        }
+        let at = usize::try_from(self.wi_pub(w, "insertPos")).ok()?.checked_sub(1)?;
+        match self.get_prop(w, "text", 0) {
+            Ok(Value::Str(t)) => t.chars().nth(at),
+            _ => None,
+        }
+    }
+
+    /// Is the key screen waiting for the key to bind?
+    pub fn ui_waits_for_binding(&self, pawn: u32) -> bool {
+        let w = self.ui_key_window_of(pawn, "MenuScreenCustomizeKeys");
+        w != 0 && self.wb_pub(w, "bWaitingForInput")
+    }
+
+    /// With a data vault screen on top (inventory, health, ...): the next (`dir` 1) or previous (-1) one, as its
+    /// navigation bar's button would. False when no such screen is on top.
+    pub fn ui_data_vault_step(&mut self, pawn: u32, dir: i32) -> bool {
+        // the bar's buttons from left to right and the screens they open
+        const SCREENS: [(&str, &str); 8] = [
+            ("PersonaScreenInventory", "btnInventory"),
+            ("PersonaScreenHealth", "btnHealth"),
+            ("PersonaScreenAugmentations", "btnAugs"),
+            ("PersonaScreenSkills", "btnSkills"),
+            ("PersonaScreenGoals", "btnGoals"),
+            ("PersonaScreenConversations", "btnCons"),
+            ("PersonaScreenImages", "btnImages"),
+            ("PersonaScreenLogs", "btnLogs"),
+        ];
+        let Some((at, screen)) = SCREENS.iter().enumerate().map(|(i, s)| (i, self.ui_key_window_of(pawn, s.0))).find(|s| s.1 != 0) else { return false };
+        let next = SCREENS[(at as i32 + dir).rem_euclid(SCREENS.len() as i32) as usize].1;
+        let bar = self.wo_pub(screen, "winNavBar");
+        if bar == 0 {
+            return false;
+        }
+        let button = match self.get_prop(bar, next, 0) {
+            Ok(Value::Obj(b)) if b != 0 && self.ui_sensitive_pub(b) => b,
+            _ => return false,
+        };
+        let _ = self.native_widgets(button, "PressButton", &mut vec![Value::Byte(1)]);
+        true
+    }
+
     // ---- entry points for the host ----------------------------------------------------------------------------
 
     /// The player's root window, if it exists.

@@ -23,6 +23,8 @@ gameplay are exactly the original's, because Aerugo runs the game's own scripts 
   setting, and how many blood stains, bullet holes and scorch marks stay. Each option can be set back to the original
   look.
 - **Quicker conversations.** Pick a dialogue choice with the number keys `1` to `9`, as well as with the mouse.
+- **Play with a controller.** Any pad SDL knows works, in play and in every screen: the left stick moves the cursor in
+  menus, the inventory and keypads (see *Playing with a controller* below).
 - **Precise mouse aiming.** Tell the game your mouse's DPI, and the sensitivity slider shows how far you move the
   mouse for a full turn, so aiming feels the same on any mouse.
 - **Better sound.** More sound channels than the original's 16, so sounds no longer cut each other off, at your
@@ -39,6 +41,29 @@ gameplay are exactly the original's, because Aerugo runs the game's own scripts 
 > **Status: 1.0 release candidate. The whole game has been played through** (the intro, the training, every
 > mission and all three endings). Bug reports are welcome in the
 > [issues](https://github.com/Rugaliz/Deus-Ex-Aerugo/issues).
+
+## Playing with a controller
+
+Plug it in at any time; nothing has to be turned on. The names are an Xbox pad's.
+
+| | In play | In menus and screens |
+|---|---|---|
+| Left stick | Walk | Move the cursor |
+| Right stick | Look | Scroll |
+| D-pad | Up: inventory, down: augmentations, left and right: lean | Move from button to button (hold to repeat) |
+| A | Jump | Click, or press the chosen button; next line of a conversation |
+| B | Crouch | Back |
+| X | Reload | Right mouse button |
+| Y | Use, pick up, talk | Next group of buttons |
+| Bumpers | Next and previous belt item | Next and previous data vault screen (inventory, health, ...) |
+| Right trigger | Fire | Click |
+| Left trigger | Put the item in hand away | Right mouse button |
+| Left and right stick pressed | Walk or run, scope | |
+| Back, Start | Goals, menu | Back |
+
+In a text field (a computer's login, say) the d-pad writes: right adds a letter, up and down change it, left takes it
+away, and A confirms. The buttons for play can be changed in the *Settings* menu's key screen. If you have changed keys
+there before, your own layout stays as it is.
 
 ## Fixes to the original game
 

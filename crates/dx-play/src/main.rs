@@ -502,7 +502,10 @@ fn run_window(session: &mut Session, map: &str, max_frames: Option<u64>) -> Resu
                 Event::Quit { .. } => break 'running,
                 Event::KeyDown { scancode: Some(Scancode::Escape), .. } => break 'running,
                 Event::KeyDown { scancode: Some(Scancode::ScrollLock), .. } => session.show_markers = !session.show_markers,
-                Event::Window { win_event: sdl3::event::WindowEvent::FocusLost, .. } => session.input.reset(),
+                Event::Window { win_event: sdl3::event::WindowEvent::FocusLost, .. } => {
+                    session.input.reset();
+                    pad.focus_lost();
+                }
                 e => {
                     pad.event(session, (W as f32 * 2.0, H as f32 * 2.0), &e);
                 }
@@ -511,6 +514,7 @@ fn run_window(session: &mut Session, map: &str, max_frames: Option<u64>) -> Resu
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f32();
         last = now;
+        pad.frame(session, dt);
         session.advance(dt);
         let t = Instant::now();
         let img = session.render(W, H);
@@ -636,7 +640,10 @@ fn run_window_vk(session: &mut Session, map: &str, max_frames: Option<u64>, wind
                 Event::KeyDown { scancode: Some(Scancode::Return), keymod, .. } if keymod.intersects(Mod::LALTMOD | Mod::RALTMOD) => {
                     session.display.borrow_mut().toggle_fullscreen();
                 }
-                Event::Window { win_event: sdl3::event::WindowEvent::FocusLost, .. } => session.input.reset(),
+                Event::Window { win_event: sdl3::event::WindowEvent::FocusLost, .. } => {
+                    session.input.reset();
+                    pad.focus_lost();
+                }
                 e => {
                     let sz = window.size();
                     pad.event(session, (sz.0 as f32, sz.1 as f32), &e);
@@ -694,6 +701,7 @@ fn run_window_vk(session: &mut Session, map: &str, max_frames: Option<u64>, wind
         let now = Instant::now();
         let dt = now.duration_since(last).as_secs_f32();
         last = now;
+        pad.frame(session, dt);
         session.advance(dt);
         if session.take_map_changed() {
             session.reload_vk_world(&mut *rt.renderer()?)?;

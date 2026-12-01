@@ -796,3 +796,50 @@ fn a_number_key_picks_a_conversation_choice() {
     panic!("no choice came up, or the conversation never ended (picked: {picked:?})");
 }
 
+
+/// The pad in a conversation: A goes on to the next line, the d-pad and A pick a choice. Slow (about a minute of game
+/// time).
+#[test]
+#[ignore]
+fn a_pad_goes_through_a_conversation() {
+    use dx_play::pad::PadUi;
+    let Some(mut s) = common::new_game(DT) else { return };
+    frob_paul(&mut s);
+    let mut p = PadUi::default();
+    let tap = |s: &mut Session, p: &mut PadUi, name: &'static str| {
+        p.button(s, name, true);
+        s.step_bound(DT);
+        p.button(s, name, false);
+        s.step_bound(DT);
+    };
+    for half in 0..200 {
+        for _ in 0..15 {
+            s.step_bound(DT);
+            p.tick(&mut s, DT);
+        }
+        let Some((win, n)) = choice_window(&mut s) else {
+            // the lines, one press each (as Space does)
+            if half > 8 && PadUi::active(&s) {
+                tap(&mut s, &mut p, "Joy1");
+            }
+            continue;
+        };
+        for _ in 0..30 {
+            s.step_bound(DT);
+        }
+        eprintln!("{n} choices after {half} half seconds");
+        assert!(half < 100, "A did not go through the lines");
+        tap(&mut s, &mut p, "JoyPovDown");
+        let root = s.vm.ui_root(s.player);
+        let focus = match s.vm.get_prop(root, "focusWindow", 0) { Ok(Value::Obj(w)) => w, _ => 0 };
+        let choices: Vec<u32> = (0..n as u32).filter_map(|i| match s.vm.get_prop(win, "conChoices", i) { Ok(Value::Obj(b)) => Some(b), _ => None }).collect();
+        assert!(choices.contains(&focus), "the d-pad is on no choice");
+        tap(&mut s, &mut p, "Joy1");
+        for _ in 0..60 {
+            s.step_bound(DT);
+        }
+        assert!(choice_window(&mut s).is_none_or(|c| c.0 != win || s.vm.get_prop(win, "numChoices", 0).ok().and_then(|v| v.as_i32()) == Some(0)), "A picked nothing");
+        return;
+    }
+    panic!("no choices came");
+}

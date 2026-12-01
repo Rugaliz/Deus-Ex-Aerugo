@@ -160,8 +160,9 @@ fn parse_command(part: &str) -> Command {
 /// `G` goals, `H` health, `K` skills, `N` augmentations, `L` logs, `M` images, `J` conversations log, `P` pause,
 /// `Escape` menu, the key left of `1` (`~` or `\` by layout) types a console line (`Talk`; the original binds `T`), `F3`..`F12` augmentations 1..10, `1`..`0` belt slots, `F5`/`F9` are the augmentations as in the game
 /// (quick save and load are `NumPad+` and `NumPad/`, and `PageUp`/`PageDown`). A game controller is bound through the
-/// `Joy*` keys: left stick moves, right stick looks, `A` jumps, `B` crouches, `X` reloads, `Y` interacts, the triggers
-/// fire and use the item in hand, the bumpers cycle the belt, the d-pad picks inventory/goals/health/augmentations.
+/// `Joy*` keys: left stick moves, right stick looks, `A` jumps, `B` crouches, `X` reloads, `Y` interacts, the right trigger
+/// fires, the left one puts the item in hand away, the bumpers cycle the belt, the d-pad opens the inventory (up) and
+/// the augmentations (down) and leans, Back opens the goals and Start the menu.
 pub const DEFAULT_INI: &str = r#"[Engine.Input]
 Aliases[0]=(Command="Button bFire | Fire",Alias=Fire)
 Aliases[1]=(Command="Axis aBaseY Speed=+300.0",Alias=MoveForward)
@@ -263,16 +264,16 @@ Joy8=ShowMainMenu
 Joy9=ToggleWalk
 Joy10=ToggleScope
 Joy11=ParseLeftClick|Fire
-Joy12=ParseLeftClick
+Joy12=PutInHand
 JoyU=
 JoyPovUp=ShowInventoryWindow
-JoyPovDown=ShowHealthWindow
-JoyPovLeft=ShowGoalsWindow
-JoyPovRight=ShowAugmentationsWindow
+JoyPovDown=ShowAugmentationsWindow
+JoyPovLeft=LeanLeft
+JoyPovRight=LeanRight
 JoyX=Axis aStrafe Speed=+300.0
 JoyY=Axis aBaseY Speed=-300.0
-JoyZ=Axis aBaseX Speed=+150.0
-JoyR=Axis aLookUp Speed=-100.0
+JoyZ=Axis aBaseX Speed=+270.0
+JoyR=Axis aLookUp Speed=-160.0
 "#;
 
 #[cfg(test)]

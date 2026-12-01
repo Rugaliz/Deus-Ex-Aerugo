@@ -83,33 +83,11 @@ fn ui_key_code(names: &[String]) -> Option<u8> {
 pub struct SdlInput {
     gamepad_subsystem: Option<sdl3::GamepadSubsystem>,
     pads: HashMap<u32, Gamepad>,
-    /// Stick positions (left x/y, right x/y) in -1..1 after the dead zone.
+    /// Raw stick positions (left x/y, right x/y) in -1..1.
     sticks: [f32; 4],
     triggers: [bool; 2],
-}
-
-const DEAD_ZONE: f32 = 0.18;
-
-fn dead_zone(v: i16) -> f32 {
-    let f = v as f32 / 32767.0;
-    if f.abs() < DEAD_ZONE {
-        0.0
-    } else {
-        f.signum() * ((f.abs() - DEAD_ZONE) / (1.0 - DEAD_ZONE)).min(1.0)
-    }
-}
-
-/// A typed character through `UEngine::Key` (`XGameEngineExt::Key`): the console's `KeyType`, then the root when it
-/// handles the keyboard. True when either took it.
-fn type_char(session: &mut Session, ch: char) -> bool {
-    if session.console_key_type(ch) {
-        return true;
-    }
-    if session.ui_wants_keyboard() {
-        session.ui_char(ch);
-        return true;
-    }
-    false
+    /// The pad in the window system's screens.
+    ui: dx_play::pad::PadUi,
 }
 
 /// The character the original's window procedure gets for a key that SDL gives no text for: with Alt held (and not
@@ -139,7 +117,7 @@ fn synthesized_char(sc: Scancode, keymod: sdl3::keyboard::Mod) -> Option<char> {
 impl SdlInput {
     pub fn new(sdl: &sdl3::Sdl) -> SdlInput {
         let gamepad_subsystem = sdl.gamepad().ok();
-        let mut s = SdlInput { gamepad_subsystem, pads: HashMap::new(), sticks: [0.0; 4], triggers: [false; 2] };
+        let mut s = SdlInput { gamepad_subsystem, pads: HashMap::new(), sticks: [0.0; 4], triggers: [false; 2], ui: Default::default() };
         if let Some(g) = &s.gamepad_subsystem {
             for id in g.gamepads().unwrap_or_default() {
                 if let Ok(p) = g.open(id) {
@@ -181,7 +159,7 @@ impl SdlInput {
                     }
                 }
                 if let Some(ch) = typed {
-                    type_char(session, ch);
+                    session.type_char(ch);
                 }
                 // a held key's repeats are for the console and the window system only (the bindings ignore a press of
                 // a key that is down)
@@ -193,7 +171,7 @@ impl SdlInput {
                 // `UEngine::Key`: the console's `KeyType` first, then the window system
                 let mut any = false;
                 for ch in text.chars() {
-                    any |= type_char(session, ch);
+                    any |= session.type_char(ch);
                 }
                 if any || session.ui_wants_keyboard() {
                     return true;
@@ -322,7 +300,6 @@ impl SdlInput {
             Event::GamepadRemoved { which, .. } => {
                 self.pads.remove(&(*which).into());
                 self.sticks = [0.0; 4];
-                self.apply_sticks(input);
             }
             Event::GamepadButtonDown { button, .. } | Event::GamepadButtonUp { button, .. } => {
                 let down = matches!(e, Event::GamepadButtonDown { .. });
@@ -343,52 +320,67 @@ impl SdlInput {
                     Button::DPadRight => "JoyPovRight",
                     _ => return true,
                 };
-                // gamepad buttons are ordinary keys: the console, then the window system see them first
-                if let Some(c) = key_code(name) {
-                    if session.console_key_event(c, if down { 1 } else { 3 }, 0.0) {
-                        return true;
-                    }
-                    if session.ui_key(c, down) {
-                        session.input.release_all();
-                        return true;
-                    }
-                }
-                key(&mut session.input, name, down);
+                self.pad_button(session, name, down);
             }
             Event::GamepadAxisMotion { axis, value, .. } => match axis {
-                Axis::LeftX => self.stick(input, 0, *value),
-                Axis::LeftY => self.stick(input, 1, *value),
-                Axis::RightX => self.stick(input, 2, *value),
-                Axis::RightY => self.stick(input, 3, *value),
+                Axis::LeftX => self.sticks[0] = *value as f32 / 32767.0,
+                Axis::LeftY => self.sticks[1] = *value as f32 / 32767.0,
+                Axis::RightX => self.sticks[2] = *value as f32 / 32767.0,
+                Axis::RightY => self.sticks[3] = *value as f32 / 32767.0,
                 // triggers press the digital buttons Joy11 (right) and Joy12 (left) past half travel
-                Axis::TriggerRight => self.trigger(input, 0, "Joy11", *value),
-                Axis::TriggerLeft => self.trigger(input, 1, "Joy12", *value),
+                Axis::TriggerRight => self.trigger(session, 0, "Joy11", *value),
+                Axis::TriggerLeft => self.trigger(session, 1, "Joy12", *value),
             },
             _ => return false,
         }
         true
     }
 
-    fn stick(&mut self, input: &mut dx_input::InputProcessor, i: usize, v: i16) {
-        self.sticks[i] = dead_zone(v);
-        self.apply_sticks(input);
-    }
-
-    fn apply_sticks(&self, input: &mut dx_input::InputProcessor) {
-        for (i, name) in ["JoyX", "JoyY", "JoyZ", "JoyR"].iter().enumerate() {
+    /// Once a frame, after its events: the pad's sticks go to the open screen (`pad::PadUi`) or to the engine's axes.
+    pub fn frame(&mut self, session: &mut Session, dt: f32) {
+        let in_ui = dx_play::pad::PadUi::active(session);
+        self.ui.set_sticks(self.sticks);
+        self.ui.tick(session, dt);
+        // the player does not walk or look while a screen has the input
+        let [lx, ly, rx, ry] = if in_ui { [0.0; 4] } else { self.sticks };
+        let (lx, ly) = dx_play::pad::stick_response(lx, ly, 1.0);
+        // (finer aim near the middle)
+        let (rx, ry) = dx_play::pad::stick_response(rx, ry, 1.6);
+        for (name, v) in [("JoyX", lx), ("JoyY", ly), ("JoyZ", rx), ("JoyR", ry)] {
             if let Some(c) = key_code(name) {
-                input.analog(c, self.sticks[i]);
+                session.input.analog(c, v);
             }
         }
     }
 
-    fn trigger(&mut self, input: &mut dx_input::InputProcessor, i: usize, name: &str, v: i16) {
+    /// The window lost the focus: the sticks count as let go until they move again.
+    pub fn focus_lost(&mut self) {
+        self.sticks = [0.0; 4];
+    }
+
+    /// A pad button: the open screen's, else the console's, else a key of the bindings.
+    fn pad_button(&mut self, session: &mut Session, name: &'static str, down: bool) {
+        if self.ui.button(session, name, down) {
+            return;
+        }
+        if let Some(c) = key_code(name) {
+            if session.console_key_event(c, if down { 1 } else { 3 }, 0.0) {
+                return;
+            }
+            // (the window system keeps every key's state)
+            if session.ui_key(c, down) {
+                session.input.release_all();
+                return;
+            }
+            session.input.key(c, down);
+        }
+    }
+
+    fn trigger(&mut self, session: &mut Session, i: usize, name: &'static str, v: i16) {
         let down = v > 16000;
         if self.triggers[i] != down {
             self.triggers[i] = down;
-            if let Some(c) = key_code(name) {
-                input.key(c, down);
-            }
+            self.pad_button(session, name, down);
         }
     }
 }
@@ -404,5 +396,49 @@ mod tests {
             assert_eq!(n, vec![name.to_string()], "{sc:?}");
             assert!(key_code(name).is_some(), "{name} is not an engine key");
         }
+    }
+
+    /// Pad events as SDL sends them: in play the stick walks the player; with a menu open it moves the cursor instead.
+    #[test]
+    fn the_left_stick_walks_or_points() {
+        let Some(g) = std::env::var_os("DEUSEX_DIR") else { return };
+        let mut s = Session::open(std::path::Path::new(&g), "00_Training").unwrap();
+        let mut pad = SdlInput { gamepad_subsystem: None, pads: HashMap::new(), sticks: [0.0; 4], triggers: [false; 2], ui: Default::default() };
+        let dt = 1.0 / 60.0;
+        let run = |s: &mut Session, pad: &mut SdlInput, n: usize| {
+            for _ in 0..n {
+                pad.frame(s, dt);
+                s.step_bound(dt);
+                let _ = s.ui_quads(800, 600);
+            }
+        };
+        let moved = |a: [f32; 3], b: [f32; 3]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+        run(&mut s, &mut pad, 60);
+        // up on the stick is negative
+        let axis = |axis, value| Event::GamepadAxisMotion { timestamp: 0, which: sdl3::sys::joystick::SDL_JoystickID(1).into(), axis, value };
+        pad.event(&mut s, (800.0, 600.0), &axis(Axis::LeftY, -32767));
+        let a = s.player_location();
+        run(&mut s, &mut pad, 60);
+        let b = s.player_location();
+        assert!(moved(a, b) > 100.0, "the stick does not walk: {}", moved(a, b));
+        // the menu, opened with Start while the stick is held: the player stays, the cursor moves
+        let start = |down| {
+            let (timestamp, which, button) = (0, sdl3::sys::joystick::SDL_JoystickID(1).into(), Button::Start);
+            if down { Event::GamepadButtonDown { timestamp, which, button } } else { Event::GamepadButtonUp { timestamp, which, button } }
+        };
+        pad.event(&mut s, (800.0, 600.0), &start(true));
+        pad.event(&mut s, (800.0, 600.0), &start(false));
+        s.step_bound(dt);
+        assert!(s.ui_wants_mouse(), "Start opens no menu");
+        run(&mut s, &mut pad, 30);
+        let (c0, p0) = (s.ui_cursor(), s.player_location());
+        pad.event(&mut s, (800.0, 600.0), &axis(Axis::LeftY, 32767));
+        run(&mut s, &mut pad, 20);
+        assert!(s.ui_cursor().1 > c0.1 + 20.0, "the cursor did not move down: {c0:?} {:?}", s.ui_cursor());
+        assert!(moved(p0, s.player_location()) < 1.0, "the player walks behind the menu");
+        pad.focus_lost();
+        let c1 = s.ui_cursor();
+        run(&mut s, &mut pad, 20);
+        assert_eq!(s.ui_cursor(), c1, "the stick goes on without the focus");
     }
 }
