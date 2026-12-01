@@ -161,9 +161,7 @@ re-imports the game's models and textures. It reads your game folder and never w
   frame, so new parts move with the model. A material's name gives its texture slot and surface (`slot0`,
   `slot1-masked`, as the export names them).
 
-`deusex-modkit --help` lists everything (searching, pictures of a model from any angle, and more). The `mods` folder
-of this repository has an example: [GEP gun widescreen](mods/gep-gun-widescreen/README.md), which completes the GEP
-gun in your hands for wide screens (made with `export`, a Blender script and `import`).
+`deusex-modkit --help` lists everything (searching, pictures of a model from any angle, and more).
 
 ## How to build it yourself
 
