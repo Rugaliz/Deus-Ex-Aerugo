@@ -22,9 +22,11 @@ gameplay are the original's, because Aerugo runs the game's own scripts and data
   FreeSync/G-Sync, fast) and set a frame rate limit (*Auto*: your monitor's refresh rate).
 - **A sharper, smoother picture.** Every texture and effect at full quality, plus modern options in *Display →
   Advanced Graphics*: anisotropic texture filtering, anti-aliasing (MSAA, with smooth grates and fences), 16-bit colour
-  (no banding in fog and dark areas), smooth lightmap shadows and per-pixel lighting on characters and objects; on
-  graphics cards with ray tracing, ray-traced shadows of characters, objects, trees and doors (which replace the
-  characters' round blob shadows) and ray-traced ambient occlusion; a subtle bloom (a soft glow around lamps and light strips, off unless you turn it on). A field-of-view
+  (no banding in fog and dark areas; *16-bit HQ* also computes the lighting without the original's roundings, in 10-bit
+  lightmaps, so dimly lit walls have no colour steps), smooth lightmap shadows and per-pixel lighting on characters
+  and objects; on graphics cards with ray tracing, ray-traced shadows of characters, objects, trees and doors (which
+  replace the characters' round blob shadows) and ray-traced ambient occlusion; a subtle bloom (a soft glow around
+  lamps and light strips, off unless you turn it on). A field-of-view
   setting, a HUD size slider (Game Options; the HUD shows over the paused game while you move it), and how many blood
   stains, bullet holes and scorch marks stay. Each option can be set back to the original
   look.

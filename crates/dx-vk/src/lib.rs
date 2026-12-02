@@ -69,6 +69,9 @@ pub struct Quality {
     pub rt_ao: bool,
     /// A soft glow around the bright parts of the picture (`bloom`; an Aerugo option, the original has none).
     pub bloom: bool,
+    /// Lightmaps computed without the engine's roundings and kept at 10 bits per channel (`dx_light`'s fine lighting):
+    /// no colour steps on dimly lit surfaces. Off: the engine's 7-bit lightmaps.
+    pub fine_lighting: bool,
 }
 
 /// Specialization constants of the scene's fragment shaders: 0 `A2C` (masked texels by alpha-to-coverage: the opaque
@@ -96,7 +99,7 @@ impl Quality {
         self.rt_shadows || self.rt_ao
     }
 
-    pub const ORIGINAL: Quality = Quality { filter: 0, msaa: 1, deep_color: false, smooth_lightmaps: false, pixel_lighting: false, rt_shadows: false, rt_ao: false, bloom: false };
+    pub const ORIGINAL: Quality = Quality { filter: 0, msaa: 1, deep_color: false, smooth_lightmaps: false, pixel_lighting: false, rt_shadows: false, rt_ao: false, bloom: false, fine_lighting: false };
 }
 
 impl Default for Quality {

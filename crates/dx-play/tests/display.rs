@@ -173,12 +173,17 @@ fn the_port_menus_set_what_the_host_reads() {
     let gfx = choices(&mut s, "MenuScreenAerugoGraphics");
     assert_eq!(names(&gfx), ["AerugoTextureFilter", "AerugoAntiAliasing", "AerugoColorDepth", "AerugoLightmaps", "AerugoMeshLighting", "AerugoRTShadows", "AerugoRTAO", "AerugoMaxDecals", "AerugoWideView", "AerugoBloom"]);
     s.settings_quality = true;
-    let enhanced = dx_vk::Quality { filter: 5, msaa: 4, deep_color: true, smooth_lightmaps: true, pixel_lighting: true, rt_shadows: true, rt_ao: true, bloom: false };
+    let enhanced = dx_vk::Quality { filter: 5, msaa: 4, deep_color: true, smooth_lightmaps: true, pixel_lighting: true, rt_shadows: true, rt_ao: true, bloom: false, fine_lighting: true };
     assert_eq!(s.quality(), enhanced, "the defaults");
+    // Color Depth: 16-bit HQ (the default) is the 16-bit scene with fine lighting; 16-bit without; 8-bit neither
+    set(&mut s, gfx[2].1, 1);
+    assert_eq!((s.quality().deep_color, s.quality().fine_lighting), (true, false));
+    set(&mut s, gfx[2].1, 2);
+    assert_eq!((s.quality().deep_color, s.quality().fine_lighting), (true, true));
     for (i, v) in [(0, 1), (1, 3), (2, 0), (3, 0), (4, 0), (5, 0), (6, 0)] {
         set(&mut s, gfx[i].1, v);
     }
-    assert_eq!(s.quality(), dx_vk::Quality { filter: 1, msaa: 8, deep_color: false, smooth_lightmaps: false, pixel_lighting: false, rt_shadows: false, rt_ao: false, bloom: false });
+    assert_eq!(s.quality(), dx_vk::Quality { filter: 1, msaa: 8, deep_color: false, smooth_lightmaps: false, pixel_lighting: false, rt_shadows: false, rt_ao: false, bloom: false, fine_lighting: false });
     // kept decals: 1000 by default, "Original" (0) and 5000 from the menu
     s.follow_settings();
     assert_eq!(s.max_decals, 1000, "the default");

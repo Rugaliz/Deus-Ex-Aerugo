@@ -75,12 +75,14 @@ impl Session {
         let quality = dx_vk::Quality {
             filter: get("TextureFilter", 5).clamp(0, 5) as u8,
             msaa: get("AntiAliasing", 4).clamp(1, 8) as u32,
-            deep_color: get("DeepColor", 1) != 0,
+            // Color Depth: 0 8-bit, 1 16-bit, 2 16-bit with fine lighting
+            deep_color: get("DeepColor", 2) != 0,
             smooth_lightmaps: get("SmoothLightmaps", 1) != 0,
             pixel_lighting: get("PixelLighting", 1) != 0,
             rt_shadows: get("RTShadows", 1) != 0,
             rt_ao: get("RTAO", 1) != 0,
             bloom: get("Bloom", 0) != 0,
+            fine_lighting: get("DeepColor", 2) >= 2,
         };
         AerugoSettings { vsync: get("VSync", 1), frame_limit: get("FrameLimit", 0), output_rate: get("OutputRate", 0), mouse_dpi: get("MouseDPI", 800), quality, max_decals: get("MaxDecals", 1000), loudness: get("Loudness", 1), wide_view: get("WideView", 0) }
     }
@@ -88,11 +90,12 @@ impl Session {
     /// The picture options a renderer of this session uses: the player's settings in a window (`settings_quality`),
     /// the original's for headless pictures and tests unless asked otherwise.
     pub fn quality(&mut self) -> dx_vk::Quality {
-        // `DX_QUALITY=filter,msaa,deep,lightmaps,pixel,rt_shadows,rt_ao` (numbers): for comparing the options one by one
+        // `DX_QUALITY=filter,msaa,deep,lightmaps,pixel,rt_shadows,rt_ao,bloom,fine` (numbers): for comparing the options one
+        // by one
         if let Ok(v) = std::env::var("DX_QUALITY") {
             let n: Vec<u32> = v.split(',').map(|x| x.trim().parse().unwrap_or(0)).collect();
             let g = |i: usize| n.get(i).copied().unwrap_or(0);
-            return dx_vk::Quality { filter: g(0) as u8, msaa: g(1).max(1), deep_color: g(2) != 0, smooth_lightmaps: g(3) != 0, pixel_lighting: g(4) != 0, rt_shadows: g(5) != 0, rt_ao: g(6) != 0, bloom: g(7) != 0 };
+            return dx_vk::Quality { filter: g(0) as u8, msaa: g(1).max(1), deep_color: g(2) != 0, smooth_lightmaps: g(3) != 0, pixel_lighting: g(4) != 0, rt_shadows: g(5) != 0, rt_ao: g(6) != 0, bloom: g(7) != 0, fine_lighting: g(8) != 0 };
         }
         if self.settings_quality {
             self.aerugo_settings().quality

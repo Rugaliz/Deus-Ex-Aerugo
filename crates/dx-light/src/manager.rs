@@ -145,6 +145,78 @@ pub fn mask_buffer(bits: Option<&[u8]>, w: usize, h: usize) -> Vec<u8> {
     bytes
 }
 
+/// The mask of `mask_buffer` without its steps (Aerugo's fine lighting): the same 3x3 kernel over the shadow bits with
+/// the same edges (the outermost bit column and row repeated), less the 1.5 its three floored kernel rows lose on
+/// average (fully lit: 253.5, the engine 254); 127 everywhere for a light without bits. Same layout.
+pub fn mask_buffer_fine(bits: Option<&[u8]>, w: usize, h: usize) -> Vec<f32> {
+    let bpr = w.div_ceil(8);
+    let stride = bpr * 8;
+    let Some(bits) = bits else { return vec![127.0; stride * h] };
+    if h == 0 {
+        return Vec::new();
+    }
+    let bit = |x: i64, y: i64| -> f32 {
+        let (x, y) = (x.clamp(0, stride as i64 - 1) as usize, y.clamp(0, h as i64 - 1) as usize);
+        (bits.get(y * bpr + x / 8).copied().unwrap_or(0) >> (x % 8) & 1) as f32
+    };
+    const K: [[f32; 3]; 3] = [[24.0, 40.0, 24.0], [40.0, 64.0, 40.0], [24.0, 40.0, 24.0]];
+    let mut out = vec![0.0f32; stride * h];
+    for y in 0..h {
+        for x in 0..stride {
+            let mut sum = 0.0f32;
+            for (dy, row) in K.iter().enumerate() {
+                for (dx, k) in row.iter().enumerate() {
+                    sum += k * bit(x as i64 + dx as i64 - 1, y as i64 + dy as i64 - 1);
+                }
+            }
+            out[y * stride + x] = (sum * (255.0 / 320.0) - 1.5).max(0.0);
+        }
+    }
+    out
+}
+
+/// The mask a light's illumination is made from: the engine's bytes, or Aerugo's unrounded values.
+enum Mask {
+    Bytes(Vec<u8>),
+    Fine(Vec<f32>),
+}
+
+impl Mask {
+    fn of(bits: Option<&[u8]>, w: usize, h: usize, fine: bool) -> Mask {
+        if fine {
+            Mask::Fine(mask_buffer_fine(bits, w, h))
+        } else {
+            Mask::Bytes(mask_buffer(bits, w, h))
+        }
+    }
+
+    fn at(&self, i: usize) -> f32 {
+        match self {
+            Mask::Bytes(b) => b[i] as f32,
+            Mask::Fine(f) => f[i],
+        }
+    }
+
+    fn fine(&self) -> bool {
+        matches!(self, Mask::Fine(_))
+    }
+}
+
+/// An illumination value: the engine's byte (`exact`, computed as Render.dll does) or, for fine lighting, `raw`, the
+/// value without that step, held to the byte range. Where the engine rounds down (`rint(v - 0.5)`) fine lighting takes
+/// `v - 0.5`: the same brightness on average, which the levels' lighting was tuned with, without the steps.
+fn pick(fine: bool, raw: f64, exact: u8) -> f32 {
+    if fine {
+        if raw.is_nan() {
+            0.0
+        } else {
+            raw.clamp(0.0, 255.0) as f32
+        }
+    } else {
+        exact as f32
+    }
+}
+
 /// A surface's frame (`FCoords`: origin `pBase`, X = `vTextureU`, Y = `vTextureV`, Z = `vNormal`) and its lightmap.
 #[derive(Debug, Clone, Copy)]
 pub struct Surface {
@@ -241,11 +313,12 @@ fn entry(l: &Light, s: &Surface) -> Entry {
     Entry { pos: l.pos, effect: if l.effect < 20 { l.effect } else { 0 }, inv_r, k: k as f32, h: h.abs(), rect: [u0, u1, v0, v1], axis: l.dir, cone: l.cone, period: l.period, phase: l.phase }
 }
 
-/// The spatial function of the light's effect: one illumination byte per texel of the rectangle into `out` (row
-/// stride `w`), from the mask (row stride `ceil(w / 8) * 8`).
-fn spatial(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &[u8], out: &mut [u8], time: f32) {
+/// The spatial function of the light's effect: one illumination value per texel of the rectangle into `out` (row
+/// stride `w`), from the mask (row stride `ceil(w / 8) * 8`): the engine's bytes, or unrounded with a fine mask.
+fn spatial(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &Mask, out: &mut [f32], time: f32) {
     let (o, us, vs) = frame;
     let t = tables();
+    let fine = mask.fine();
     let mstride = s.w.div_ceil(8) * 8;
     let [u0, u1, v0, v1] = e.rect;
     let (u0f, v0f) = (u0 as f32, v0 as f32);
@@ -262,31 +335,30 @@ fn spatial(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &[u8], out: &mut [
             for v in v0..v1 {
                 let mut d = sub(start, e.pos);
                 for u in u0..u1 {
-                    let m = mask[v as usize * mstride + u as usize];
+                    let m = mask.at(v as usize * mstride + u as usize);
                     let o = &mut out[v as usize * s.w + u as usize];
                     *o = match e.effect {
                         LE_CYLINDER => {
-                            let r = rint(((m as f32) * (1.0 - (d[0] * d[0] + d[1] * d[1]) * e.inv_r * e.inv_r)) as f64 - 0.5);
-                            if r < 1 {
-                                0
-                            } else {
-                                r as u8
-                            }
+                            let raw = (m * (1.0 - (d[0] * d[0] + d[1] * d[1]) * e.inv_r * e.inv_r)) as f64;
+                            let r = rint(raw - 0.5);
+                            pick(fine, raw - 0.5, if r < 1 { 0 } else { r as u8 })
                         }
-                        _ if m == 0 => 0,
+                        _ if m == 0.0 => 0.0,
                         LE_NON_INCIDENCE | LE_SHELL => {
                             let d2 = (d[0] * d[0] + d[2] * d[2]) + d[1] * d[1];
                             if rint((d2 * e.k) as f64) as u32 > 0xfff {
-                                0
+                                0.0
                             } else if e.effect == LE_NON_INCIDENCE {
-                                rint(m as f64 * (1.02 - (fast_sqrt(d2) * e.inv_r) as f64) - 0.5) as u8
+                                let raw = m as f64 * (1.02 - (fast_sqrt(d2) * e.inv_r) as f64);
+                                pick(fine, raw - 0.5, rint(raw - 0.5) as u8)
                             } else {
                                 let f = fast_sqrt(d2) * e.inv_r;
                                 if f >= 1.0 || f as f64 <= 0.8 {
-                                    0
+                                    0.0
                                 } else {
                                     let g = ((f as f64 - 0.9) as f32).abs();
-                                    rint(((m as f32) * (1.0 - g * 10.0)) as f64 - 0.5) as u8
+                                    let raw = (m * (1.0 - g * 10.0)) as f64;
+                                    pick(fine, raw - 0.5, rint(raw - 0.5) as u8)
                                 }
                             }
                         }
@@ -296,11 +368,11 @@ fn spatial(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &[u8], out: &mut [
                             let idx = rint((d2 * e.k) as f64) as u32;
                             let dot = (e.axis[0] * d[0] + e.axis[1] * d[1]) + e.axis[2] * d[2];
                             if idx >= 0x1000 || dot <= 0.0 || d2 * c2 >= dot * dot {
-                                0
+                                0.0
                             } else {
                                 let tt = fast_inv_sqrt(d2) * dot * r1 - cr;
-                                let val = tt * tt * t.falloff[idx as usize] * m as f32 * e.h;
-                                rint(val as f64 - 0.5) as u8
+                                let val = tt * tt * t.falloff[idx as usize] * m * e.h;
+                                pick(fine, val as f64 - 0.5, rint(val as f64 - 0.5) as u8)
                             }
                         }
                     };
@@ -325,12 +397,13 @@ fn spatial(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &[u8], out: &mut [
             for v in v0..v1 {
                 let (mut acc, mut d1) = (row_acc, col_d1);
                 for u in u0..u1 {
-                    let m = mask[v as usize * mstride + u as usize];
-                    out[v as usize * s.w + u as usize] = if m == 0 || acc > 0xff_ffff {
-                        0
+                    let m = mask.at(v as usize * mstride + u as usize);
+                    out[v as usize * s.w + u as usize] = if m == 0.0 || acc > 0xff_ffff {
+                        0.0
                     } else {
                         // adding 2^23 rounds to the nearest integer; the low byte is kept
-                        ((m as f32 * t.falloff[(acc >> 12) as usize] * e.h + 8_388_608.0).to_bits() & 0xff) as u8
+                        let raw = m * t.falloff[(acc >> 12) as usize] * e.h;
+                        pick(fine, raw as f64, ((raw + 8_388_608.0).to_bits() & 0xff) as u8)
                     };
                     acc = acc.wrapping_add(d1);
                     d1 = d1.wrapping_add(col_d2);
@@ -351,7 +424,7 @@ fn half_cos(x: f64) -> f64 {
 
 /// The time-dependent spatial functions: Searchlight (10b03770), SlowWave (10b03de0), FastWave (10b040b0), Disco
 /// (10b046f0), Rotor (10b03ae0); `time` is the level's `TimeSeconds`.
-fn animated(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &[u8], out: &mut [u8], time: f32) {
+fn animated(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &Mask, out: &mut [f32], time: f32) {
     use std::f64::consts::PI;
     let (o, us, vs) = frame;
     let t = tables();
@@ -362,22 +435,23 @@ fn animated(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &[u8], out: &mut 
     // searchlight: its phase of the moment
     let t0 = if e.period == 0 { 0.0 } else { time as f64 * 35.0 / e.period as f64 };
     let search_off = (e.phase as f64 * 0.098_174_770_424_681_03 + t0 + 2.0 * PI) as f32;
-    let byte = |v: f64| rint((v as f32) as f64 - 0.5) as u8;
+    let fine = mask.fine();
+    let byte = |v: f64| pick(fine, v - 0.5, rint((v as f32) as f64 - 0.5) as u8);
     for v in v0..v1 {
         let mut d = sub(start, e.pos);
         for u in u0..u1 {
-            let m = mask[v as usize * mstride + u as usize];
+            let m = mask.at(v as usize * mstride + u as usize);
             let (x, y, z) = (d[0], d[1], d[2]);
             let o = &mut out[v as usize * s.w + u as usize];
-            *o = if m == 0 {
-                0
+            *o = if m == 0.0 {
+                0.0
             } else {
                 match e.effect {
                     LE_SLOW_WAVE | LE_FAST_WAVE => {
                         let d2 = (y * y + z * z) + x * x;
                         let idx = rint((d2 * e.k) as f64) as u32;
                         if idx >= 0x1000 {
-                            0
+                            0.0
                         } else {
                             let dist = ftol(fast_sqrt(d2) as f64);
                             let a = if e.effect == LE_SLOW_WAVE { ftol((dist as f64 - time as f64 * 35.0) * 1024.0) } else { ftol(((dist >> 2) as f64 - time as f64 * 35.0) * 2048.0) };
@@ -388,7 +462,7 @@ fn animated(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &[u8], out: &mut 
                         let (y2, x2) = (y * y, x * x);
                         let idx = rint((((z * z + y2) + x2) * e.k) as f64) as u32;
                         if idx >= 0x1000 {
-                            0
+                            0.0
                         } else {
                             let base = m as f64 * t.falloff[idx as usize] as f64;
                             match e.effect {
@@ -396,7 +470,7 @@ fn animated(e: &Entry, s: &Surface, frame: (V3, V3, V3), mask: &[u8], out: &mut 
                                     // C fmod: the remainder keeps the dividend's sign
                                     let v = (((x as f64).atan2(y as f64) * 4.0 + search_off as f64) % (8.0 * PI)) as f32;
                                     if (v as f64) < PI || v as f64 > 3.0 * PI {
-                                        0
+                                        0.0
                                     } else {
                                         let mut f = half_cos(v as f64);
                                         let r = (y2 + x2) as f64 * 6e-05;
@@ -646,14 +720,28 @@ pub fn is_static_light(l: &Light) -> bool {
     l.light_type != 0 && l.brightness != 0 && l.effect != LE_OMNI_BUMP_MAP && l.flags & F_DYNAMIC_LIGHT == 0 && l.flags & F_STATIC != 0 && l.light_type == 1 && !EFFECT_ANIMATED[e] && !EFFECT_WAVER[e]
 }
 
-/// One surface's lightmap: `lights` with their shadow bits (`None`: unshadowed), ambient start value; texels as RGB
-/// bytes (0..127 from the lights; the ambient can start higher), row-major `w * h`.
-pub fn surface_lightmap(s: &Surface, lights: &[(&Light, Option<&[u8]>)], ambient: [u8; 3], level_brightness: f32) -> Vec<[u8; 3]> {
-    let start = 0x7f00_0000 | (ambient[0] as u32) << 16 | (ambient[1] as u32) << 8 | ambient[2] as u32;
-    let mut lm = vec![start; s.w * s.h];
+/// A lightmap texel: red, green, blue in the engine's byte units (0..127 from the lights; the ambient can start
+/// higher). Whole numbers as the engine computes them, or Aerugo's fine lighting's unrounded values.
+pub type Texel = [f32; 3];
+
+/// One surface's lightmap: `lights` with their shadow bits (`None`: unshadowed), ambient start value (whole bytes as
+/// the engine's, `ambient_texel`; unrounded for fine lighting, `ambient_fine`), row-major `w * h`. `fine`: Aerugo's
+/// fine lighting, the engine's formulas without their roundings.
+pub fn surface_lightmap(s: &Surface, lights: &[(&Light, Option<&[u8]>)], ambient: Texel, level_brightness: f32, fine: bool) -> Vec<Texel> {
     if s.w == 0 || s.h == 0 {
         return Vec::new();
     }
+    if fine {
+        let mut lm = vec![ambient; s.w * s.h];
+        for (l, bits) in lights.iter().take(MAX_LIGHTS) {
+            let lit = illumination_at(l, s, *bits, 0.0, true);
+            merge_light_fine(&lit, s, steady_colour(l, level_brightness), None, &mut lm);
+        }
+        return lm;
+    }
+    let a = ambient.map(|c| c as u8);
+    let start = 0x7f00_0000 | (a[0] as u32) << 16 | (a[1] as u32) << 8 | a[2] as u32;
+    let mut lm = vec![start; s.w * s.h];
     for (l, bits) in lights.iter().take(MAX_LIGHTS) {
         let lit = illumination(l, s, *bits);
         merge_light(&lit, s, steady_colour(l, level_brightness), None, &mut lm);
@@ -661,8 +749,13 @@ pub fn surface_lightmap(s: &Surface, lights: &[(&Light, Option<&[u8]>)], ambient
     unpack(&lm)
 }
 
-fn unpack(lm: &[u32]) -> Vec<[u8; 3]> {
-    lm.iter().map(|&p| [(p >> 16) as u8, (p >> 8) as u8, p as u8]).collect()
+fn unpack(lm: &[u32]) -> Vec<Texel> {
+    lm.iter().map(|&p| [((p >> 16) & 0xff) as f32, ((p >> 8) & 0xff) as f32, (p & 0xff) as f32]).collect()
+}
+
+/// The zone ambient start value of fine lighting: `ambient_texel` without its step (less the half it loses on average).
+pub fn ambient_fine(rgb: V3) -> Texel {
+    rgb.map(|c| (c * 64.0 - 0.5).clamp(0.0, 255.0))
 }
 
 /// A light's illumination of a surface (entry geometry, mask, spatial function): what the engine caches for lights
@@ -671,20 +764,30 @@ fn unpack(lm: &[u32]) -> Vec<[u8; 3]> {
 pub struct Illumination {
     rect: [i32; 4],
     effect: u8,
-    bytes: Vec<u8>,
+    /// Per texel: the engine's illumination bytes, or fine lighting's unrounded values (`fine`).
+    vals: Vec<f32>,
+    fine: bool,
+}
+
+impl Illumination {
+    /// Whether it was made for fine lighting.
+    pub fn fine(&self) -> bool {
+        self.fine
+    }
 }
 
 pub fn illumination(l: &Light, s: &Surface, bits: Option<&[u8]>) -> Illumination {
-    illumination_at(l, s, bits, 0.0)
+    illumination_at(l, s, bits, 0.0, false)
 }
 
-/// The illumination at level time `time` (only the time-dependent effects depend on it).
-pub fn illumination_at(l: &Light, s: &Surface, bits: Option<&[u8]>, time: f32) -> Illumination {
+/// The illumination at level time `time` (only the time-dependent effects depend on it); `fine`: Aerugo's fine
+/// lighting (unrounded mask and values).
+pub fn illumination_at(l: &Light, s: &Surface, bits: Option<&[u8]>, time: f32, fine: bool) -> Illumination {
     let e = entry(l, s);
-    let mask = mask_buffer(bits, s.w, s.h);
-    let mut bytes = vec![0u8; s.w * s.h];
-    spatial(&e, s, texel_frame(s), &mask, &mut bytes, time);
-    Illumination { rect: e.rect, effect: e.effect, bytes }
+    let mask = Mask::of(bits, s.w, s.h, fine);
+    let mut vals = vec![0.0f32; s.w * s.h];
+    spatial(&e, s, texel_frame(s), &mask, &mut vals, time);
+    Illumination { rect: e.rect, effect: e.effect, vals, fine }
 }
 
 /// The merge of one light into a lightmap (10b03040) with its colour (`FGetHSV(hue, saturation, 255) * Level.Brightness
@@ -703,7 +806,7 @@ pub fn merge_light(lit: &Illumination, s: &Surface, colour: V3, randoms: Option<
     for v in v0..v1 {
         for u in u0..u1 {
             let i = v as usize * s.w + u as usize;
-            let mut b = lit.bytes[i];
+            let mut b = lit.vals[i] as u8;
             if let Some((t, k, c)) = waver {
                 let f = t[(counter & 0xff) as usize] as f64 * k + c;
                 counter = counter.wrapping_add(1);
@@ -716,10 +819,45 @@ pub fn merge_light(lit: &Illumination, s: &Surface, colour: V3, randoms: Option<
     }
 }
 
+/// `merge_light` for fine lighting: the same light added without the colour table's and the waver's steps (each
+/// takes off the half step its rounding down loses on average); a channel that goes past 127 is held at 127, as the
+/// engine's saturating add does.
+pub fn merge_light_fine(lit: &Illumination, s: &Surface, colour: V3, randoms: Option<&ue_assets::light::GlobalRandoms>, lm: &mut [Texel]) {
+    let [u0, u1, v0, v1] = lit.rect;
+    let waver = match (lit.effect, randoms) {
+        (1, Some(r)) => Some((&r.a, 0.05, 0.95)),
+        (2, Some(r)) => Some((&r.a, 0.2, 0.8)),
+        (3, Some(r)) => Some((&r.b, 0.4, 0.6)),
+        _ => None,
+    };
+    let mut counter = 0u32;
+    for v in v0..v1 {
+        for u in u0..u1 {
+            let i = v as usize * s.w + u as usize;
+            let mut b = lit.vals[i];
+            if let Some((t, k, c)) = waver {
+                b = (b * (t[(counter & 0xff) as usize] as f64 * k + c) as f32 - 0.5).max(0.0);
+                counter = counter.wrapping_add(1);
+            }
+            for (ch, c) in colour.iter().enumerate() {
+                let sum = lm[i][ch] + (b * c - 0.5).clamp(0.0, 127.0);
+                lm[i][ch] = if sum > 127.0 { 127.0 } else { sum };
+            }
+        }
+    }
+}
+
 /// The per-frame lightmap of a surface: its static texels plus every per-frame light with its illumination and current
-/// colour (`SetupForSurf`'s dynamic map).
-pub fn frame_lightmap(s: &Surface, static_texels: &[[u8; 3]], lights: &[(&Illumination, V3)], randoms: &ue_assets::light::GlobalRandoms) -> Vec<[u8; 3]> {
-    let mut lm: Vec<u32> = static_texels.iter().map(|t| 0x7f00_0000 | (t[0] as u32) << 16 | (t[1] as u32) << 8 | t[2] as u32).collect();
+/// colour (`SetupForSurf`'s dynamic map). With fine lighting (`fine`) the illuminations must be fine ones.
+pub fn frame_lightmap(s: &Surface, static_texels: &[Texel], lights: &[(&Illumination, V3)], randoms: &ue_assets::light::GlobalRandoms, fine: bool) -> Vec<Texel> {
+    if fine {
+        let mut lm = static_texels.to_vec();
+        for (lit, colour) in lights {
+            merge_light_fine(lit, s, *colour, Some(randoms), &mut lm);
+        }
+        return lm;
+    }
+    let mut lm: Vec<u32> = static_texels.iter().map(|t| 0x7f00_0000 | (t[0] as u8 as u32) << 16 | (t[1] as u8 as u32) << 8 | t[2] as u8 as u32).collect();
     for (lit, colour) in lights {
         merge_light(lit, s, *colour, Some(randoms), &mut lm);
     }
@@ -817,11 +955,11 @@ mod tests {
         let l1 = Light { pos: [48.0, 48.0, 64.0], brightness: 200, hue: 30, saturation: 100, radius_byte: 10, light_type: 1, effect: 0, cone: 0, rotation: [0; 3], dir: [1.0, 0.0, 0.0], flags: F_STATIC, period: 0, phase: 0, special_lit: false };
         let l2 = Light { pos: [100.0, 20.0, 40.0], brightness: 255, hue: 150, saturation: 50, radius_byte: 8, light_type: 2, effect: 13, ..l1 };
         let bits = vec![0b1011_0110u8; 2 * 7];
-        let both = surface_lightmap(&s, &[(&l1, Some(&bits)), (&l2, Some(&bits))], [3, 4, 5], 0.9);
-        let base = surface_lightmap(&s, &[(&l1, Some(&bits))], [3, 4, 5], 0.9);
+        let both = surface_lightmap(&s, &[(&l1, Some(&bits)), (&l2, Some(&bits))], [3.0, 4.0, 5.0], 0.9, false);
+        let base = surface_lightmap(&s, &[(&l1, Some(&bits))], [3.0, 4.0, 5.0], 0.9, false);
         let lit = illumination(&l2, &s, Some(&bits));
         let r = ue_assets::light::GlobalRandoms::default();
-        let per_frame = frame_lightmap(&s, &base, &[(&lit, light_colour(&l2, 1.0, 0.9))], &r);
+        let per_frame = frame_lightmap(&s, &base, &[(&lit, light_colour(&l2, 1.0, 0.9))], &r, false);
         assert_eq!(both, per_frame);
     }
 
@@ -844,7 +982,7 @@ mod tests {
         let mut checked = 0;
         for (effect, time) in [(5u8, 3.0f32), (6, 3.0), (18, 2.5), (10, 1.25), (4, 0.7)] {
             let l = Light { effect, ..base };
-            let lit = illumination_at(&l, &s, None, time);
+            let lit = illumination_at(&l, &s, None, time, false);
             let t = time as f64;
             for (i, j) in [(2usize, 3usize), (5, 9), (8, 8), (10, 1), (7, 4)] {
                 let d = at(i, j);
@@ -879,13 +1017,13 @@ mod tests {
                         }
                     }
                 } * falloff(d);
-                let got = lit.bytes[j * 12 + i] as f64;
+                let got = lit.vals[j * 12 + i] as f64;
                 assert!((got - want).abs() <= 2.5, "effect {effect} texel ({i}, {j}): {got} vs {want:.2}");
                 checked += 1;
             }
             // time moves the pattern
             if effect != 4 {
-                assert_ne!(lit.bytes, illumination_at(&l, &s, None, time + 0.37).bytes, "effect {effect} is still");
+                assert_ne!(lit.vals, illumination_at(&l, &s, None, time + 0.37, false).vals, "effect {effect} is still");
             }
         }
         assert_eq!(checked, 25);
@@ -925,14 +1063,81 @@ mod tests {
         // floor 8 x 8 texels of 16 units, light 64 above texel (3, 3), radius 25 * 11 = 275, unshadowed
         let s = Surface { origin: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0], n: [0.0, 0.0, 1.0], pan: [0.0, 0.0], scale: [16.0, 16.0], w: 8, h: 8 };
         let l = Light { pos: [48.0, 48.0, 64.0], brightness: 255, hue: 0, saturation: 255, radius_byte: 10, light_type: 1, effect: 0, cone: 0, rotation: [0; 3], dir: [1.0, 0.0, 0.0], flags: F_STATIC, period: 0, phase: 0, special_lit: false };
-        let lm = surface_lightmap(&s, &[(&l, None)], [0; 3], 1.0);
+        let lm = surface_lightmap(&s, &[(&l, None)], [0.0; 3], 1.0, false);
         // under the light: mask 127 * (smoothstep(64/275) * 64/64) -> about 116; colour white 0.82: about 95
-        let c = lm[3 * 8 + 3][0] as f32;
+        let c = lm[3 * 8 + 3][0];
         let sm = 64.0f32 / 275.0;
         let want = (127.0 * (1.0 - 3.0 * sm * sm + 2.0 * sm * sm * sm)).round() * crate::hsv_to_rgb(0, 255, 255)[0];
         assert!((c - want).abs() <= 2.0, "{c} vs {want}");
         // white light: equal channels; farther texels darker
         assert_eq!(lm[3 * 8 + 3][0], lm[3 * 8 + 3][2]);
         assert!(lm[7 * 8 + 7][0] < lm[3 * 8 + 3][0]);
+    }
+
+    #[test]
+    fn the_fine_mask_is_the_engines_without_its_floors() {
+        // pseudo-random shadow bits, 21 x 9 texels (3 bytes a row)
+        let mut x = 0x1234_5678u32;
+        let bits: Vec<u8> = (0..27)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 17;
+                x ^= x << 5;
+                x as u8
+            })
+            .collect();
+        let (exact, fine) = (mask_buffer(Some(&bits), 21, 9), mask_buffer_fine(Some(&bits), 21, 9));
+        assert_eq!(exact.len(), fine.len());
+        for (e, f) in exact.iter().zip(&fine) {
+            // three floored kernel rows lose 0..3: fine lighting takes off their average 1.5
+            assert!((*f - *e as f32).abs() <= 1.5 + 1e-3 || (*e == 0 && *f < 1.5), "{e} {f}");
+        }
+        assert!(mask_buffer_fine(Some(&[0xff; 27]), 21, 9).iter().all(|&v| (v - 253.5).abs() < 1e-3));
+        assert!(mask_buffer_fine(Some(&[0; 27]), 21, 9).iter().all(|&v| v == 0.0));
+        assert!(mask_buffer_fine(None, 21, 9).iter().all(|&v| v == 127.0));
+    }
+
+    #[test]
+    fn fine_lighting_follows_the_engine_without_its_steps() {
+        let s = Surface { origin: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0], n: [0.0, 0.0, 1.0], pan: [0.0, 0.0], scale: [16.0, 16.0], w: 24, h: 16 };
+        // a dim blue light like Liberty Island's (hue 150, brightness 34), and a spot
+        let dim = Light { pos: [190.0, 120.0, 160.0], brightness: 34, hue: 150, saturation: 160, radius_byte: 20, light_type: 1, effect: 0, cone: 0, rotation: [0; 3], dir: [1.0, 0.0, 0.0], flags: F_STATIC, period: 0, phase: 0, special_lit: false };
+        let spot = Light { pos: [100.0, 100.0, 120.0], brightness: 200, hue: 40, saturation: 90, effect: LE_SPOTLIGHT, cone: 64, dir: [0.0, 0.0, -1.0], ..dim };
+        let lights = [(&dim, None), (&spot, None)];
+        let exact = surface_lightmap(&s, &lights, [3.0, 3.0, 4.0], 1.0, false);
+        let fine = surface_lightmap(&s, &lights, ambient_fine([3.2 / 64.0, 3.1 / 64.0, 4.4 / 64.0]), 1.0, true);
+        assert!(exact.iter().flatten().all(|v| v.fract() == 0.0), "the engine's texels are whole bytes");
+        let mut steps = 0;
+        for (e, f) in exact.iter().zip(&fine) {
+            for c in 0..3 {
+                // every rounding of the engine's chain takes off less than one step; the ambient here differs by < 0.5
+                assert!((f[c] - e[c]).abs() < 4.0, "{e:?} {f:?}");
+                assert!(f[c] <= 127.0 + 1e-3 || f[c] == e[c]);
+            }
+            if f.iter().any(|v| v.fract() != 0.0) {
+                steps += 1;
+            }
+        }
+        assert!(steps > exact.len() / 2, "fine values between the whole bytes: {steps} of {}", exact.len());
+        // the same brightness on average as the engine's rounded-down chain
+        let mean = |m: &[Texel]| m.iter().flatten().sum::<f32>() / (m.len() * 3) as f32;
+        assert!((mean(&fine) - mean(&exact)).abs() < 0.5, "{} {}", mean(&fine), mean(&exact));
+        // across the dim light's falloff the engine steps by whole bytes; fine lighting changes smoothly
+        let row = |m: &[Texel]| (0..s.w).map(|u| m[8 * s.w + u][2]).collect::<Vec<_>>();
+        let (re, rf) = (row(&exact), row(&fine));
+        let distinct = |r: &[f32]| { let mut v: Vec<i64> = r.iter().map(|x| (x * 1000.0) as i64).collect(); v.sort(); v.dedup(); v.len() };
+        assert!(distinct(&rf) > distinct(&re), "{re:?} {rf:?}");
+    }
+
+    #[test]
+    fn fine_per_frame_merges_match_the_fine_bake() {
+        let s = Surface { origin: [0.0; 3], u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0], n: [0.0, 0.0, 1.0], pan: [0.0, 0.0], scale: [16.0, 16.0], w: 9, h: 7 };
+        let l = Light { pos: [48.0, 48.0, 64.0], brightness: 200, hue: 30, saturation: 100, radius_byte: 10, light_type: 1, effect: 0, cone: 0, rotation: [0; 3], dir: [1.0, 0.0, 0.0], flags: F_STATIC, period: 0, phase: 0, special_lit: false };
+        let amb = [2.5, 2.5, 3.0];
+        let baked = surface_lightmap(&s, &[(&l, None)], amb, 1.0, true);
+        let lit = illumination_at(&l, &s, None, 0.0, true);
+        assert!(lit.fine());
+        let merged = frame_lightmap(&s, &vec![amb; s.w * s.h], &[(&lit, steady_colour(&l, 1.0))], &ue_assets::light::GlobalRandoms::default(), true);
+        assert_eq!(baked, merged);
     }
 }

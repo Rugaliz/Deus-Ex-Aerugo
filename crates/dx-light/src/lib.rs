@@ -58,6 +58,11 @@ pub struct MapLighting {
     /// Whether the cached map holds the static lights only (the others merged every frame on top, as for level
     /// surfaces) or every light at its base brightness (movers until their per-frame merge is ported).
     pub static_only: bool,
+    /// Aerugo's fine lighting: the engine's lighting formulas without their roundings, kept in a 10-bit atlas
+    /// (`Lightmaps::ten_bit`). False: the engine's 7-bit lightmaps exactly.
+    pub fine: bool,
+    /// Zone ambient start values of fine lighting (`manager::ambient_fine`, byte units), per zone index.
+    pub zone_ambient_fine: Vec<manager::Texel>,
 }
 
 fn vec3_at(reg: &Registry, inst: &ue_registry::Instance, name: &str) -> Option<[f32; 3]> {
@@ -120,6 +125,7 @@ pub fn collect(reg: &mut Registry, pi: usize, model: &Model) -> MapLighting {
     // Zones without an actor of their own (the engine falls back to actor 0) use the level's `LevelInfo`.
     let level_info = (0..reg.packages[pi].pkg.exports.len()).find(|&e| reg.packages[pi].pkg.export_class_name(e) == "LevelInfo");
     let mut zone_ambient = Vec::new();
+    let mut zone_ambient_fine = Vec::new();
     let mut zone_pan = Vec::new();
     let mut level_brightness = 1.0;
     if let Some(inst) = level_info.and_then(|e| instance(reg, e as i32 + 1)) {
@@ -132,10 +138,11 @@ pub fn collect(reg: &mut Registry, pi: usize, model: &Model) -> MapLighting {
             Some(hsv_to_rgb(h, s, b))
         });
         zone_ambient.push(manager::ambient_texel(amb.unwrap_or([0.0; 3])).map(|b| b as f32 / 255.0));
+        zone_ambient_fine.push(manager::ambient_fine(amb.unwrap_or([0.0; 3])));
         let pan = instance(reg, raw).map(|inst| [reg.get_f32(&inst, "TexUPanSpeed", 0).unwrap_or(0.0), reg.get_f32(&inst, "TexVPanSpeed", 0).unwrap_or(0.0)]);
         zone_pan.push(pan.unwrap_or([0.0; 2]));
     }
-    MapLighting { lights, zone_ambient, zone_pan, level_brightness, shadowed: true, static_only: true }
+    MapLighting { lights, zone_ambient, zone_pan, level_brightness, shadowed: true, static_only: true, fine: false, zone_ambient_fine }
 }
 
 impl MapLighting {
@@ -149,6 +156,8 @@ impl MapLighting {
             level_brightness: self.level_brightness,
             shadowed: self.shadowed,
             static_only: self.static_only,
+            fine: self.fine,
+            zone_ambient_fine: self.zone_ambient_fine.clone(),
         }
     }
 }
@@ -177,18 +186,41 @@ impl SurfaceMap {
     }
 }
 
-/// A rectangle of a lightmap or fog atlas to upload: x, y, width, height and its RGBA8 pixels, row-major.
+/// A rectangle of a lightmap or fog atlas to upload: x, y, width, height and its pixels (4 bytes each: RGBA8, or a
+/// 10-bit lightmap atlas's `A2B10G10R10` words), row-major.
 pub type AtlasRect = (u32, u32, u32, u32, Vec<u8>);
 
-/// The atlas rectangle of a surface with its replicated border (x, y, w, h, RGBA8) for `texels` (`w * h`, row-major).
-pub fn atlas_rect(sm: &SurfaceMap, texels: &[[u8; 3]]) -> AtlasRect {
+/// One lightmap texel as the atlas stores it: RGBA8 bytes (the engine's whole values), or an `A2B10G10R10` word
+/// (little-endian) with each channel `round(v / 255 * 1023)`, the same fraction of full scale in finer steps.
+pub fn texel_bytes(t: manager::Texel, ten_bit: bool) -> [u8; 4] {
+    if ten_bit {
+        let q = |v: f32| ((v / 255.0 * 1023.0).round().clamp(0.0, 1023.0)) as u32;
+        (q(t[0]) | q(t[1]) << 10 | q(t[2]) << 20 | 3 << 30).to_le_bytes()
+    } else {
+        [t[0] as u8, t[1] as u8, t[2] as u8, 255]
+    }
+}
+
+/// `texel_bytes` back to byte units.
+pub fn texel_of(b: [u8; 4], ten_bit: bool) -> manager::Texel {
+    if ten_bit {
+        let w = u32::from_le_bytes(b);
+        [w & 0x3ff, (w >> 10) & 0x3ff, (w >> 20) & 0x3ff].map(|q| q as f32 * 255.0 / 1023.0)
+    } else {
+        [b[0] as f32, b[1] as f32, b[2] as f32]
+    }
+}
+
+/// The atlas rectangle of a surface with its replicated border (x, y, w, h, texels as `texel_bytes`) for `texels`
+/// (`w * h`, row-major).
+pub fn atlas_rect(sm: &SurfaceMap, texels: &[manager::Texel], ten_bit: bool) -> AtlasRect {
     let (w, h) = (sm.w as i32, sm.h as i32);
     let b = BORDER as i32;
     let mut rgba = Vec::with_capacity(((w + 2 * b) * (h + 2 * b) * 4) as usize);
     for j in -b..h + b {
         for i in -b..w + b {
             let t = texels[(j.clamp(0, h - 1) * w + i.clamp(0, w - 1)) as usize];
-            rgba.extend_from_slice(&[t[0], t[1], t[2], 255]);
+            rgba.extend_from_slice(&texel_bytes(t, ten_bit));
         }
     }
     (sm.x - BORDER, sm.y - BORDER, sm.w + 2 * BORDER, sm.h + 2 * BORDER, rgba)
@@ -211,14 +243,14 @@ pub fn fog_atlas_rect(sm: &SurfaceMap, texels: Option<&[[u8; 4]]>) -> AtlasRect 
 }
 
 impl Lightmaps {
-    /// The texels of surface `si` as stored in the atlas.
-    pub fn texels(&self, si: usize) -> Option<Vec<[u8; 3]>> {
+    /// The texels of surface `si` as stored in the atlas, in byte units (a 10-bit atlas holds them to 1/4 of a byte).
+    pub fn texels(&self, si: usize) -> Option<Vec<manager::Texel>> {
         let sm = self.surfaces.get(si)?.as_ref()?;
         let mut out = Vec::with_capacity((sm.w * sm.h) as usize);
         for j in 0..sm.h {
             for i in 0..sm.w {
                 let o = (((sm.y + j) * self.width + sm.x + i) * 4) as usize;
-                out.push([self.rgba[o], self.rgba[o + 1], self.rgba[o + 2]]);
+                out.push(texel_of([self.rgba[o], self.rgba[o + 1], self.rgba[o + 2], self.rgba[o + 3]], self.ten_bit));
             }
         }
         Some(out)
@@ -228,8 +260,11 @@ impl Lightmaps {
 pub struct Lightmaps {
     pub width: u32,
     pub height: u32,
-    /// RGBA8; colour channels are the sum of the lights' contributions, at most 127 each (127 = full brightness).
+    /// 4 bytes per texel (`texel_bytes`): RGBA8, or `A2B10G10R10` words when `ten_bit`; colour channels are the sum
+    /// of the lights' contributions, at most 127 each in byte units (127 = full brightness).
     pub rgba: Vec<u8>,
+    /// The atlas holds 10-bit texels (fine lighting).
+    pub ten_bit: bool,
     /// Per surface of the model (`None` when it has no lightmap).
     pub surfaces: Vec<Option<SurfaceMap>>,
 }
@@ -252,7 +287,7 @@ struct Built {
     surf: usize,
     w: usize,
     h: usize,
-    texels: Vec<[u8; 3]>,
+    texels: Vec<manager::Texel>,
 }
 
 /// The light manager's view of surface `si`: frame and lightmap size (`None` without a usable lightmap).
@@ -335,8 +370,12 @@ fn build_surface(model: &Model, si: usize, zone: usize, lighting: &MapLighting) 
         };
         lights.push((light, bits));
     }
-    let ambient = lighting.zone_ambient.get(zone).copied().unwrap_or([0.0; 3]).map(|c| (c * 255.0).round() as u8);
-    let texels = manager::surface_lightmap(&s, &lights, ambient, lighting.level_brightness);
+    let ambient = if lighting.fine {
+        lighting.zone_ambient_fine.get(zone).copied().unwrap_or([0.0; 3])
+    } else {
+        lighting.zone_ambient.get(zone).copied().unwrap_or([0.0; 3]).map(|c| (c * 255.0).round())
+    };
+    let texels = manager::surface_lightmap(&s, &lights, ambient, lighting.level_brightness, lighting.fine);
     Some(Built { surf: si, w: s.w, h: s.h, texels })
 }
 
@@ -374,11 +413,11 @@ pub fn generate(model: &Model, lighting: &MapLighting) -> Lightmaps {
             for i in -1..=b.w as i32 {
                 let t = b.texels[(j.clamp(0, b.h as i32 - 1) as usize) * b.w + i.clamp(0, b.w as i32 - 1) as usize];
                 let o = (((py as i32 + j) as u32 * width + (px as i32 + i) as u32) * 4) as usize;
-                rgba[o..o + 4].copy_from_slice(&[t[0], t[1], t[2], 255]);
+                rgba[o..o + 4].copy_from_slice(&texel_bytes(t, lighting.fine));
             }
         }
     }
-    Lightmaps { width, height, rgba, surfaces }
+    Lightmaps { width, height, rgba, surfaces, ten_bit: lighting.fine }
 }
 
 /// Replicated texels around every lightmap rectangle in the atlas: one is all bilinear sampling needs (positions are held
@@ -584,7 +623,7 @@ mod tests {
         brush.light_map[2].u_clamp = 7;
         let polys = [square(0.0, 1.0, 0, 0), square(10.0, -1.0, -1, 0), square(20.0, 1.0, 1, 0), square(30.0, -1.0, 2, 0)];
         let m = mover_model(&brush, &polys, false, 0);
-        let lighting = MapLighting { lights: vec![None; 2], zone_ambient: vec![[0.0; 3]], zone_pan: vec![[0.0; 2]], level_brightness: 1.0, shadowed: false, static_only: true };
+        let lighting = MapLighting { lights: vec![None; 2], zone_ambient: vec![[0.0; 3]], zone_pan: vec![[0.0; 2]], level_brightness: 1.0, shadowed: false, static_only: true, fine: false, zone_ambient_fine: vec![[0.0; 3]] };
         let from_generate: Vec<_> = generate(&m, &lighting).surfaces.iter().map(|s| s.map(|s| (s.x, s.y, s.w, s.h))).collect();
         let from_layout: Vec<_> = layout(&m).iter().map(|s| s.map(|s| (s.x, s.y, s.w, s.h))).collect();
         assert_eq!(from_layout, from_generate);
@@ -652,5 +691,21 @@ mod tests {
         assert_eq!(m.atlas_pos(100.0 + 3.0 * 16.0, 200.0 + 8.0), [13.5, 21.5]);
         // outside the rectangle the position is held half a texel past the edge (the replicated border)
         assert_eq!(m.atlas_pos(-1e6, 1e6), [10.0, 24.0]);
+    }
+
+    #[test]
+    fn ten_bit_texels_keep_quarter_bytes() {
+        for v in [0.0f32, 0.3, 1.0, 7.25, 63.9, 127.0, 200.4, 255.0] {
+            let t = [v, v * 0.5, 255.0 - v];
+            let back = texel_of(texel_bytes(t, true), true);
+            for c in 0..3 {
+                assert!((back[c] - t[c]).abs() <= 0.5 * 255.0 / 1023.0 + 1e-4, "{t:?} {back:?}");
+            }
+            // full alpha in the top two bits
+            assert_eq!(u32::from_le_bytes(texel_bytes(t, true)) >> 30, 3);
+        }
+        // the engine's bytes are kept exactly in an RGBA8 atlas
+        assert_eq!(texel_bytes([12.0, 127.0, 255.0], false), [12, 127, 255, 255]);
+        assert_eq!(texel_of([12, 127, 255, 255], false), [12.0, 127.0, 255.0]);
     }
 }

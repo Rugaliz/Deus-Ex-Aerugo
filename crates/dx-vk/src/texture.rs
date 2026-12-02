@@ -1,4 +1,4 @@
-//! Sampled RGBA8 textures with a mip chain, uploaded through a staging buffer.
+//! Sampled textures (RGBA8, or another 4-byte format) with a mip chain, uploaded through a staging buffer.
 use crate::{Context, Result};
 use ash::vk;
 
@@ -11,6 +11,11 @@ pub struct GpuTexture {
 impl GpuTexture {
     /// `mips`: `(width, height, rgba)` per level, largest first.
     pub fn new(cx: &Context, mips: &[(u32, u32, Vec<u8>)]) -> Result<GpuTexture> {
+        GpuTexture::with_format(cx, mips, vk::Format::R8G8B8A8_UNORM)
+    }
+
+    /// `new` with another format of 4 bytes per texel (a 10-bit lightmap atlas: `A2B10G10R10_UNORM_PACK32`).
+    pub fn with_format(cx: &Context, mips: &[(u32, u32, Vec<u8>)], format: vk::Format) -> Result<GpuTexture> {
         let (w, h) = (mips[0].0, mips[0].1);
         let levels = mips.len() as u32;
         let mut staging_data: Vec<u8> = Vec::new();
@@ -29,7 +34,7 @@ impl GpuTexture {
             let image = cx.device.create_image(
                 &vk::ImageCreateInfo::default()
                     .image_type(vk::ImageType::TYPE_2D)
-                    .format(vk::Format::R8G8B8A8_UNORM)
+                    .format(format)
                     .extent(vk::Extent3D { width: w, height: h, depth: 1 })
                     .mip_levels(levels)
                     .array_layers(1)
@@ -72,7 +77,7 @@ impl GpuTexture {
             })?;
             cx.destroy_buffer(staging);
             let view = cx.device.create_image_view(
-                &vk::ImageViewCreateInfo::default().image(image).view_type(vk::ImageViewType::TYPE_2D).format(vk::Format::R8G8B8A8_UNORM).subresource_range(range),
+                &vk::ImageViewCreateInfo::default().image(image).view_type(vk::ImageViewType::TYPE_2D).format(format).subresource_range(range),
                 None,
             )?;
             Ok(GpuTexture { image, view, memory })

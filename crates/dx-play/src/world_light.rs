@@ -66,8 +66,9 @@ impl Session {
         if !self.wants_world_light {
             return;
         }
-        if self.world_light.as_ref().map(|w| w.pkg != self.map_pkg).unwrap_or(true) {
-            let lighting = dx_light::collect(&mut self.vm.reg, self.map_pkg, &self.view.model);
+        let fine = self.quality().fine_lighting;
+        if self.world_light.as_ref().map(|w| w.pkg != self.map_pkg || w.lighting.fine != fine).unwrap_or(true) {
+            let lighting = self.map_lighting();
             let maps = dx_light::generate(&self.view.model, &lighting);
             self.world_light = Some(WorldLight { pkg: self.map_pkg, lighting, maps, cache: HashMap::new(), lists: HashMap::new(), changed: HashSet::new(), pending: Vec::new(), fogged: HashMap::new(), fog_pending: Vec::new(), child_fog_pending: Vec::new(), movers: Default::default() });
         }
@@ -130,7 +131,7 @@ impl Session {
                     manager::LightKind::None | manager::LightKind::Static => continue,
                     manager::LightKind::Dynamic => {
                         let b = self.light_brightness_now(a, &l, time);
-                        fresh.push((manager::illumination_at(&l, &surf, None, time), manager::light_colour(&l, b, level_brightness)));
+                        fresh.push((manager::illumination_at(&l, &surf, None, time, fine), manager::light_colour(&l, b, level_brightness)));
                         continue;
                     }
                     manager::LightKind::PerFrame => {}
@@ -141,7 +142,7 @@ impl Session {
                 if animated {
                     wl.cache.remove(&(si, *at));
                 }
-                let entry = wl.cache.entry((si, *at)).or_insert_with(|| bits.map(|(o, n)| manager::illumination_at(&l, &surf, Some(&model.light_bits[o..o + n]), time)));
+                let entry = wl.cache.entry((si, *at)).or_insert_with(|| bits.map(|(o, n)| manager::illumination_at(&l, &surf, Some(&model.light_bits[o..o + n]), time, fine)));
                 if entry.is_none() {
                     continue;
                 }
@@ -155,7 +156,7 @@ impl Session {
                 let l = self.live_light(a);
                 if manager::light_kind(&l) == manager::LightKind::Dynamic {
                     let b = self.light_brightness_now(a, &l, time);
-                    fresh.push((manager::illumination_at(&l, &surf, None, time), manager::light_colour(&l, b, level_brightness)));
+                    fresh.push((manager::illumination_at(&l, &surf, None, time, fine), manager::light_colour(&l, b, level_brightness)));
                 }
             }
             // a surface no light changes keeps its static map: put back only if a light changed it before (the texels
@@ -163,7 +164,7 @@ impl Session {
             if lights.is_empty() && fresh.is_empty() {
                 if wl.changed.remove(&si) {
                     if let Some(static_texels) = wl.maps.texels(si) {
-                        wl.pending.push(dx_light::atlas_rect(&sm, &static_texels));
+                        wl.pending.push(dx_light::atlas_rect(&sm, &static_texels, fine));
                     }
                 }
                 continue;
@@ -171,8 +172,8 @@ impl Session {
             let Some(static_texels) = wl.maps.texels(si) else { continue };
             let mut with: Vec<(&Illumination, [f32; 3])> = lights.iter().filter_map(|(at, c)| wl.cache.get(&(si, *at)).and_then(|e| e.as_ref()).map(|e| (e, *c))).collect();
             with.extend(fresh.iter().map(|(e, c)| (e, *c)));
-            let texels = manager::frame_lightmap(&surf, &static_texels, &with, &self.vm.randoms);
-            wl.pending.push(dx_light::atlas_rect(&sm, &texels));
+            let texels = manager::frame_lightmap(&surf, &static_texels, &with, &self.vm.randoms, fine);
+            wl.pending.push(dx_light::atlas_rect(&sm, &texels, fine));
             wl.changed.insert(si);
         }
         let mut movers = std::mem::take(&mut wl.movers);

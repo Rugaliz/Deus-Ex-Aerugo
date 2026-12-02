@@ -137,8 +137,15 @@ impl Session {
     }
 
     /// Gives the Vulkan renderer the map the session changed to.
+    /// The map's lights for its lightmaps, with fine lighting when the picture options ask for it.
+    pub(crate) fn map_lighting(&mut self) -> dx_light::MapLighting {
+        let mut lighting = dx_light::collect(&mut self.vm.reg, self.map_pkg, &self.view.model);
+        lighting.fine = self.quality().fine_lighting;
+        lighting
+    }
+
     pub fn reload_vk_world(&mut self, r: &mut dx_vk::renderer::Renderer) -> Result<(), String> {
-        let lighting = dx_light::collect(&mut self.vm.reg, self.map_pkg, &self.view.model);
+        let lighting = self.map_lighting();
         r.replace_world(&mut self.view, Some(&lighting)).map_err(|e| e.to_string())?;
         r.world.use_lightmaps = self.lightmaps && r.world.lightmap_info.is_some();
         r.world.time = self.level_time();

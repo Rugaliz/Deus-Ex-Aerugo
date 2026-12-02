@@ -36,7 +36,7 @@ pub(crate) struct MoverLight {
     /// Level actors by object path (resolves brush light lists).
     by_path: Option<HashMap<String, u32>>,
     /// Per dynamic surface: brush export, the static cache item's tag and texels.
-    statics: HashMap<usize, (usize, Tag, Vec<[u8; 3]>)>,
+    statics: HashMap<usize, (usize, Tag, Vec<dx_light::manager::Texel>)>,
     /// Per (dynamic surface, light): the illumination of a per-frame light.
     cache: HashMap<(usize, u32), Option<Illumination>>,
     /// Dynamic surfaces whose atlas texels differ from their static part.
@@ -171,7 +171,7 @@ impl Session {
                     LightKind::PerFrame => per_frame.push((la, l, bits)),
                     LightKind::Dynamic => {
                         let br = self.light_brightness_now(la, &l, time);
-                        fresh.push((manager::illumination_at(&l, &surf, None, time), manager::light_colour(&l, br, level_brightness)));
+                        fresh.push((manager::illumination_at(&l, &surf, None, time, lighting.fine), manager::light_colour(&l, br, level_brightness)));
                     }
                 }
             }
@@ -184,16 +184,20 @@ impl Session {
                 let dynamic = if dynamic_mover { l.light_type != 0 && l.brightness != 0 && l.special_lit == special_lit } else { manager::light_kind(&l) == LightKind::Dynamic };
                 if dynamic {
                     let br = self.light_brightness_now(la, &l, time);
-                    fresh.push((manager::illumination_at(&l, &surf, None, time), manager::light_colour(&l, br, level_brightness)));
+                    fresh.push((manager::illumination_at(&l, &surf, None, time, lighting.fine), manager::light_colour(&l, br, level_brightness)));
                 }
             }
             // the static part: made again when the mover's leaf, location or rotation (or the zone) changed
             let tag: Tag = (leaf, self.vm.location(a), self.vm.rotation(a), zone);
             let rebuilt = ml.statics.get(&si).map(|s| s.1 != tag).unwrap_or(true);
             if rebuilt {
-                let ambient = lighting.zone_ambient.get(zone as usize).copied().unwrap_or([0.0; 3]).map(|c| (c * 255.0).round() as u8);
+                let ambient = if lighting.fine {
+                    lighting.zone_ambient_fine.get(zone as usize).copied().unwrap_or([0.0; 3])
+                } else {
+                    lighting.zone_ambient.get(zone as usize).copied().unwrap_or([0.0; 3]).map(|c| (c * 255.0).round())
+                };
                 let refs: Vec<(&dx_light::Light, Option<&[u8]>)> = statics.iter().map(|(l, bits)| (l, *bits)).collect();
-                let texels = manager::surface_lightmap(&surf, &refs, ambient, lighting.level_brightness);
+                let texels = manager::surface_lightmap(&surf, &refs, ambient, lighting.level_brightness, lighting.fine);
                 ml.statics.insert(si, (export, tag, texels));
             }
             let mut lights: Vec<(u32, [f32; 3])> = Vec::new();
@@ -201,7 +205,7 @@ impl Session {
                 if manager::EFFECT_ANIMATED.get(l.effect as usize).copied().unwrap_or(false) {
                     ml.cache.remove(&(si, la));
                 }
-                let entry = ml.cache.entry((si, la)).or_insert_with(|| Some(manager::illumination_at(&l, &surf, bits, time)));
+                let entry = ml.cache.entry((si, la)).or_insert_with(|| Some(manager::illumination_at(&l, &surf, bits, time, lighting.fine)));
                 if entry.is_some() {
                     let br = self.light_brightness_now(la, &l, time);
                     lights.push((la, manager::light_colour(&l, br, level_brightness)));
@@ -210,14 +214,14 @@ impl Session {
             let static_texels = &ml.statics[&si].2;
             if lights.is_empty() && fresh.is_empty() {
                 if ml.changed.remove(&si) || rebuilt {
-                    ml.pending.push((export, dx_light::atlas_rect(&sm, static_texels)));
+                    ml.pending.push((export, dx_light::atlas_rect(&sm, static_texels, lighting.fine)));
                 }
                 continue;
             }
             let mut with: Vec<(&Illumination, [f32; 3])> = lights.iter().filter_map(|(la, c)| ml.cache.get(&(si, *la)).and_then(|e| e.as_ref()).map(|e| (e, *c))).collect();
             with.extend(fresh.iter().map(|(e, c)| (e, *c)));
-            let texels = manager::frame_lightmap(&surf, static_texels, &with, &self.vm.randoms);
-            ml.pending.push((export, dx_light::atlas_rect(&sm, &texels)));
+            let texels = manager::frame_lightmap(&surf, static_texels, &with, &self.vm.randoms, lighting.fine);
+            ml.pending.push((export, dx_light::atlas_rect(&sm, &texels, lighting.fine)));
             ml.changed.insert(si);
         }
     }

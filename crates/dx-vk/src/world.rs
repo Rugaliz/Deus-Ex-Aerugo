@@ -495,7 +495,11 @@ impl World {
                 None,
             )?;
             let (lm_tex, lightmap_info) = match &maps {
-                Some(m) => (GpuTexture::new(cx, &[(m.width, m.height, m.rgba.clone())])?, Some((m.width, m.height, m.surfaces.iter().flatten().count()))),
+                // a fine-lighting atlas holds 10-bit texels (`dx_light::texel_bytes`), read as the same fractions of full scale
+                Some(m) => {
+                    let format = if m.ten_bit { vk::Format::A2B10G10R10_UNORM_PACK32 } else { vk::Format::R8G8B8A8_UNORM };
+                    (GpuTexture::with_format(cx, &[(m.width, m.height, m.rgba.clone())], format)?, Some((m.width, m.height, m.surfaces.iter().flatten().count())))
+                }
                 None => (GpuTexture::new(cx, &[(1, 1, vec![0, 0, 0, 255])])?, None),
             };
             // set 2: the fog atlas (same size and places as the lightmap atlas), all zero until a surface has fog
@@ -1168,7 +1172,8 @@ impl World {
         }
     }
 
-    /// Stages new texels (RGBA8) for atlas rectangles; call where the procedural textures are stepped.
+    /// Stages new texels (4 bytes each, in the atlas's format) for atlas rectangles; call where the procedural textures
+    /// are stepped.
     pub fn update_lightmap(&mut self, rects: &[dx_light::AtlasRect]) {
         if let Some(st) = &mut self.lightmap_updates {
             for (x, y, w, h, rgba) in rects {

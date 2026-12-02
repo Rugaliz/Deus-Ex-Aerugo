@@ -109,8 +109,9 @@ impl Session {
         let brush = self.view.model_at(export)?;
         let polys = self.view.brush_polys(export).unwrap_or_default();
         let place = self.mover_placement(a, location, rotation);
-        if self.world_lighting.is_none() {
-            self.world_lighting = Some(dx_light::collect(&mut self.vm.reg, self.map_pkg, &self.view.model));
+        let fine = self.quality().fine_lighting;
+        if self.world_lighting.as_ref().is_none_or(|l| l.fine != fine) {
+            self.world_lighting = Some(self.map_lighting());
         }
         let special_lit = self.vm.bp(a, "bSpecialLit");
         let zone = self.vm.zone_number(a);
@@ -137,7 +138,7 @@ impl Session {
         };
         let wl = self.world_lighting.as_ref().unwrap();
         let shadowed = !self.vm.bp(a, "bDynamicLightMover");
-        Some((model, dx_light::MapLighting { lights, zone_ambient: wl.zone_ambient.clone(), zone_pan: wl.zone_pan.clone(), level_brightness: wl.level_brightness, shadowed, static_only: true }))
+        Some((model, dx_light::MapLighting { lights, zone_ambient: wl.zone_ambient.clone(), zone_pan: wl.zone_pan.clone(), level_brightness: wl.level_brightness, shadowed, static_only: true, fine: wl.fine, zone_ambient_fine: wl.zone_ambient_fine.clone() }))
     }
 
     /// Where mover `a`'s brush is drawn at `location`/`rotation`: `ABrush::ToWorld` (scales and pre-pivot included), the
@@ -149,7 +150,7 @@ impl Session {
 
     /// A Vulkan renderer for this map that can present into a window (`instance_extensions` from the windowing library).
     pub fn make_vk_renderer(&mut self, instance_extensions: &[*const std::ffi::c_char]) -> Result<dx_vk::renderer::Renderer, String> {
-        let lighting = dx_light::collect(&mut self.vm.reg, self.map_pkg, &self.view.model);
+        let lighting = self.map_lighting();
         let quality = self.quality();
         let mut r = dx_vk::renderer::Renderer::with_quality(&mut self.view, Some(&lighting), vk_validation(), instance_extensions, quality).map_err(|e| e.to_string())?;
         self.vk_quality = Some(r.quality());
@@ -324,7 +325,7 @@ impl Session {
         let actors = if self.draw_meshes && rect != Some([0; 4]) { self.actor_draws(&cam) } else { Vec::new() };
         if renderer.is_none() {
             self.wants_world_light = true;
-            let lighting = dx_light::collect(&mut self.vm.reg, self.map_pkg, &self.view.model);
+            let lighting = self.map_lighting();
             let quality = self.quality();
             let r = dx_vk::renderer::Renderer::with_quality(&mut self.view, Some(&lighting), vk_validation(), &[], quality).map_err(|e| e.to_string())?;
             self.vk_quality = Some(r.quality());
