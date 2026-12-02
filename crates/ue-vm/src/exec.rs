@@ -1259,6 +1259,12 @@ impl Vm {
             // cannot go below the level it starts at there: the button is greyed and the downgrade does nothing.
             ("DeusEx", "MenuScreenNewGame.DowngradeSkill") => 12,
             ("DeusEx", "MenuScreenNewGame.EnableButtons") => 13,
+            // A cinematic conversation (`bForcePlay`: the intro, the endings) letterboxes the picture to 16:9 and shows
+            // the subtitles in the lower bar (`ConWindowActive.CalculateWindowSizes`). The bar is half of what is left
+            // of the height, so on a 16:9 or wider screen it has no height and the subtitles were gone (issue #5).
+            // When the bar is thinner than at 4:3 (an eighth of the height), the subtitles take the box the game uses
+            // over the picture in first-person conversations (`ConWindow.ConfigurationChanged`), darkening the picture.
+            ("DeusEx", "ConWindowActive.CalculateWindowSizes") => 14,
             _ => 0,
         }
     }
@@ -1365,8 +1371,59 @@ impl Vm {
         }
     }
 
+    /// Repair 14 (see `port_repair_of`): a cinematic conversation window on a screen wider than 4:3 shows its subtitles
+    /// in the first-person conversation box, over the picture, instead of in a letterbox bar too thin to hold them.
+    fn cinematic_subtitles_over_picture(&mut self, this: u32) {
+        const DSTY_NORMAL: i32 = 1;
+        const DSTY_MODULATED: i32 = 4;
+        if !self.bp(this, "bForcePlay") {
+            return;
+        }
+        let lower = self.op(this, "lowerConWindow");
+        if lower == 0 {
+            return;
+        }
+        let root = self.op(this, "root");
+        let (rw, rh) = if root != 0 { (self.wf_pub(root, "width"), self.wf_pub(root, "height")) } else { (0.0, 0.0) };
+        let (width, height) = (self.wf_pub(this, "width"), self.wf_pub(this, "height"));
+        // the script's bar: `int(0.5 * (root.height - root.height * 0.5625 * (root.width / root.height)))`
+        let bar = (0.5 * (rh - rh * (0.5625 * (rw / rh)))).trunc();
+        let over_picture = rh > 0.0 && bar < (rh / 8.0).trunc();
+        // the box darkens what is behind it as the vision augmentation darkens the screen (`ConWindowBackground`,
+        // modulated); the bar has the window's own texture, drawn normally
+        let (style, background) = if over_picture {
+            (DSTY_MODULATED, self.reg.obj_id("DeusExUI.UserInterface.ConWindowBackground").0)
+        } else {
+            (DSTY_NORMAL, self.op(this, "conTexture"))
+        };
+        let _ = self.call_by_name(lower, "SetBackground", vec![Value::Obj(background)]);
+        let _ = self.call_by_name(lower, "SetBackgroundStyle", vec![Value::Byte(style as u8)]);
+        if !over_picture {
+            return;
+        }
+        // `ConWindow.ConfigurationChanged`'s box: 15% of the height, 75 in from the sides, 30 above the bottom
+        let box_h = height * 0.15;
+        let box_y = height - box_h - 30.0;
+        let _ = self.call_by_name(lower, "ConfigureChild", vec![Value::Float(75.0), Value::Float(box_y), Value::Float(width - 150.0), Value::Float(box_h)]);
+        let upper = self.op(this, "upperConWindow");
+        if upper != 0 {
+            let _ = self.call_by_name(upper, "ConfigureChild", vec![Value::Float(0.0), Value::Float(0.0), Value::Float(width), Value::Float(bar.max(0.0))]);
+        }
+        // what sits above the lower window follows it, as `CalculateWindowSizes` places it
+        let received = self.op(this, "winReceived");
+        if received != 0 {
+            let (w, h) = (self.wf_pub(received, "width"), self.wf_pub(received, "height"));
+            let _ = self.call_by_name(received, "ConfigureChild", vec![Value::Float(10.0), Value::Float(box_y - h - 5.0), Value::Float(w), Value::Float(h)]);
+        }
+        let _ = self.call_by_name(this, "ConfigureCameraWindow", vec![Value::Float(box_y)]);
+    }
+
     /// The part of a repair that runs after the repaired function (see `port_repair`).
     fn port_repair_after(&mut self, repair: u8, this: u32, args: &mut [Value], ret: &mut Value) {
+        if repair == 14 {
+            self.cinematic_subtitles_over_picture(this);
+            return;
+        }
         if repair == 12 {
             let skill = std::mem::take(&mut self.repair_skill);
             if skill != 0 {

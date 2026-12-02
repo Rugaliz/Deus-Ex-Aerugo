@@ -390,3 +390,44 @@ fn intro_eyes_blink_and_stay_open() {
     assert!(closed > 0, "nobody blinked");
     assert!(open > closed * 4, "eyes open most of the time: open {open}, blinking {closed}");
 }
+
+/// The cinematic conversation window of the intro at a screen size: (window, its lower window) once a line shows.
+fn intro_conversation(w: u32, h: u32) -> Option<(Session, u32, u32)> {
+    let g = std::env::var_os("DEUSEX_DIR").map(PathBuf::from)?;
+    let mut s = Session::open(&g, "00_Intro").unwrap();
+    s.ui_quads(w, h);
+    for _ in 0..600 {
+        s.step_bound(DT);
+        s.ui_quads(w, h);
+    }
+    let root = s.vm.ui_root(s.player);
+    let con = s.vm.ui_find_child(root, "ConWindowActive");
+    assert_ne!(con, 0, "no conversation window");
+    let lower = match s.vm.get_prop(con, "lowerConWindow", 0) { Ok(Value::Obj(o)) => o, other => panic!("{other:?}") };
+    Some((s, con, lower))
+}
+
+/// Issue #5: the intro's subtitles. At 4:3 they sit in the letterbox's lower bar as in the original; on a wider screen
+/// that bar has no room, and they take the first-person conversation box over the picture, which it darkens.
+#[test]
+fn the_intro_shows_its_subtitles_on_any_screen() {
+    let texture = |s: &Session, w: u32| match s.vm.get_prop(w, "background", 0) {
+        Ok(Value::Obj(o)) => s.vm.reg.obj_path(ue_registry::ObjId(o)).to_string(),
+        other => format!("{other:?}"),
+    };
+    let Some((s, con, lower)) = intro_conversation(1024, 768) else { return };
+    assert_eq!(s.vm.ui_geometry(lower), [0.0, 672.0, 1024.0, 96.0]);
+    assert_eq!(s.vm.get_prop(lower, "backgroundStyle", 0).unwrap().as_i32(), Some(1));
+    assert_eq!(s.vm.get_prop(lower, "background", 0).unwrap(), s.vm.get_prop(con, "conTexture", 0).unwrap());
+    assert_eq!(s.vm.ui_render_rect(s.player, 1024, 768), [0, 96, 1024, 576]);
+    assert_ne!(s.vm.ui_find_child(lower, "ConWindowSpeech"), 0);
+    drop(s);
+    let Some((s, _, lower)) = intro_conversation(1280, 720) else { return };
+    let g = s.vm.ui_geometry(lower);
+    assert_eq!([g[0], g[1], g[2]], [75.0, 582.0, 1130.0]);
+    assert!((g[3] - 108.0).abs() < 0.01, "{g:?}");
+    assert_eq!(s.vm.get_prop(lower, "backgroundStyle", 0).unwrap().as_i32(), Some(4));
+    assert_eq!(texture(&s, lower), "DeusExUI.UserInterface.ConWindowBackground");
+    assert_eq!(s.vm.ui_render_rect(s.player, 1280, 720), [0, 0, 1280, 720]);
+    assert_ne!(s.vm.ui_find_child(lower, "ConWindowSpeech"), 0);
+}
