@@ -14,8 +14,9 @@ var config int OutputRate;
 // the mouse's counts per inch: movement is scaled to the 400 DPI mice the game was tuned for
 var config int MouseDPI;
 // picture options (the Advanced Graphics screen): texture filtering 0 original, 1 trilinear, 2..5 anisotropic
-// 2x..16x; multisampling 1, 2, 4, 8; colour depth 0 8-bit, 1 16-bit scene, 2 16-bit scene and the lighting without the
-// original's roundings in 10-bit lightmaps; bicubic lightmaps; per-pixel mesh lighting
+// 2x..16x; multisampling 1, 2, 4, 8; colour precision 0 original (8-bit scene, 7-bit lightmaps), 1 modern (10-bit scene,
+// the lighting without the original's roundings in 10-bit lightmaps; 2, 1.0.1's "16-bit HQ", reads as 1); bicubic
+// lightmaps; per-pixel mesh lighting
 var config int TextureFilter;
 var config int AntiAliasing;
 var config int DeepColor;
@@ -50,7 +51,7 @@ defaultproperties
 	MouseDPI=800
 	TextureFilter=5
 	AntiAliasing=4
-	DeepColor=2
+	DeepColor=1
 	SmoothLightmaps=1
 	PixelLighting=1
 	RTShadows=1

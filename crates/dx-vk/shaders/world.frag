@@ -1,7 +1,7 @@
 #version 450
 // multisampled opaque pipelines: masked texels by alpha-to-coverage (`dx_vk::A2C_SPEC`)
 layout(constant_id = 0) const bool A2C = false;
-// 16-bit scene: no rounding to the original's 8-bit frame buffer
+// 10-bit scene: no rounding to the original's 8-bit frame buffer
 layout(constant_id = 1) const bool DEEP = false;
 // lightmaps and fog maps sampled bicubic (B-spline) instead of bilinear
 layout(constant_id = 2) const bool SMOOTH_LM = false;

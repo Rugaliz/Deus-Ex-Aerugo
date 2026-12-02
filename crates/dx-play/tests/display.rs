@@ -175,10 +175,13 @@ fn the_port_menus_set_what_the_host_reads() {
     s.settings_quality = true;
     let enhanced = dx_vk::Quality { filter: 5, msaa: 4, deep_color: true, smooth_lightmaps: true, pixel_lighting: true, rt_shadows: true, rt_ao: true, bloom: false, fine_lighting: true };
     assert_eq!(s.quality(), enhanced, "the defaults");
-    // Color Depth: 16-bit HQ (the default) is the 16-bit scene with fine lighting; 16-bit without; 8-bit neither
+    // Color Precision: Modern (the default) is the 10-bit scene with fine lighting, Original neither; a settings file
+    // of 1.0.1 with "16-bit HQ" (2) is Modern
+    set(&mut s, gfx[2].1, 0);
+    assert_eq!((s.quality().deep_color, s.quality().fine_lighting), (false, false));
+    s.vm.set_class_default("AerugoSettings", "DeepColor", 0, Value::Int(2)).unwrap();
+    assert_eq!((s.quality().deep_color, s.quality().fine_lighting), (true, true));
     set(&mut s, gfx[2].1, 1);
-    assert_eq!((s.quality().deep_color, s.quality().fine_lighting), (true, false));
-    set(&mut s, gfx[2].1, 2);
     assert_eq!((s.quality().deep_color, s.quality().fine_lighting), (true, true));
     for (i, v) in [(0, 1), (1, 3), (2, 0), (3, 0), (4, 0), (5, 0), (6, 0)] {
         set(&mut s, gfx[i].1, v);

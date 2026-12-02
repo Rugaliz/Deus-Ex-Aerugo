@@ -75,14 +75,15 @@ impl Session {
         let quality = dx_vk::Quality {
             filter: get("TextureFilter", 5).clamp(0, 5) as u8,
             msaa: get("AntiAliasing", 4).clamp(1, 8) as u32,
-            // Color Depth: 0 8-bit, 1 16-bit, 2 16-bit with fine lighting
-            deep_color: get("DeepColor", 2) != 0,
+            // Color Precision: 0 Original (8-bit scene, the engine's 7-bit lightmaps), else Modern (10-bit scene and
+            // lightmaps without the engine's roundings; 2 was "16-bit HQ" and is Modern too)
+            deep_color: get("DeepColor", 1) != 0,
             smooth_lightmaps: get("SmoothLightmaps", 1) != 0,
             pixel_lighting: get("PixelLighting", 1) != 0,
             rt_shadows: get("RTShadows", 1) != 0,
             rt_ao: get("RTAO", 1) != 0,
             bloom: get("Bloom", 0) != 0,
-            fine_lighting: get("DeepColor", 2) >= 2,
+            fine_lighting: get("DeepColor", 1) != 0,
         };
         AerugoSettings { vsync: get("VSync", 1), frame_limit: get("FrameLimit", 0), output_rate: get("OutputRate", 0), mouse_dpi: get("MouseDPI", 800), quality, max_decals: get("MaxDecals", 1000), loudness: get("Loudness", 1), wide_view: get("WideView", 0) }
     }

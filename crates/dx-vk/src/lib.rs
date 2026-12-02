@@ -46,8 +46,10 @@ use std::ffi::{c_char, CStr};
 
 /// The scene target's format as the original draws (8 bits per channel); `Quality::deep_color` uses `DEEP_COLOR_FORMAT`.
 pub const COLOR_FORMAT: vk::Format = vk::Format::R8G8B8A8_UNORM;
-/// 16 bits per channel, still clamped to 0..1 like the original's frame buffer (blends saturate the same way).
-pub const DEEP_COLOR_FORMAT: vk::Format = vk::Format::R16G16B16A16_UNORM;
+/// 10 bits per channel (as the fine lighting's lightmaps and a 10-bit display), still clamped to 0..1 like the
+/// original's frame buffer (blends saturate the same way); its 2 alpha bits are never read (no blend uses the
+/// destination's alpha, the output pass reads RGB).
+pub const DEEP_COLOR_FORMAT: vk::Format = vk::Format::A2B10G10R10_UNORM_PACK32;
 
 /// Picture options over the original's look (the port's settings menu). `Quality::ORIGINAL` draws as Deus Ex does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,7 +59,7 @@ pub struct Quality {
     pub filter: u8,
     /// Multisampling: 1 (off), 2, 4 or 8 samples, with alpha-to-coverage for masked textures.
     pub msaa: u32,
-    /// 16 bits per channel in the scene, dithered when shown: no banding in fog and dark gradients.
+    /// 10 bits per channel in the scene, dithered when shown: no banding in fog and dark gradients.
     pub deep_color: bool,
     /// Lightmaps sampled bicubic (smooth shadow edges) instead of bilinear.
     pub smooth_lightmaps: bool,
@@ -75,7 +77,7 @@ pub struct Quality {
 }
 
 /// Specialization constants of the scene's fragment shaders: 0 `A2C` (masked texels by alpha-to-coverage: the opaque
-/// pipelines with multisampling), 1 `DEEP` (16-bit scene: no 8-bit frame-buffer rounding), 2 `SMOOTH_LM` (bicubic
+/// pipelines with multisampling), 1 `DEEP` (10-bit scene: no 8-bit frame-buffer rounding), 2 `SMOOTH_LM` (bicubic
 /// lightmaps), 3 `PIXEL_LIGHT` (meshes lit per pixel). A shader declares the ones it uses.
 pub const SCENE_SPEC: [vk::SpecializationMapEntry; 4] = [
     vk::SpecializationMapEntry { constant_id: 0, offset: 0, size: 4 },
@@ -788,13 +790,9 @@ impl Offscreen {
         self.depth_resolve.as_ref().map(|d| d.0).unwrap_or(self.depth)
     }
 
-    /// Bytes per pixel of the colour image.
+    /// Bytes per pixel of the colour image (RGBA8 or a 10-bit word).
     fn pixel_bytes(&self) -> usize {
-        if self.format == DEEP_COLOR_FORMAT {
-            8
-        } else {
-            4
-        }
+        4
     }
 
     pub fn extent(&self) -> vk::Extent2D {
@@ -1059,7 +1057,7 @@ impl Offscreen {
         )
     }
 
-    /// The read-back picture as RGBA8 (a 16-bit one rounded to 8 bits).
+    /// The read-back picture as RGBA8 (a 10-bit one rounded to 8 bits).
     pub fn read_pixels(&self, cx: &Context, buf: &Buffer) -> Result<Vec<u8>> {
         let n = (self.width * self.height) as usize * self.pixel_bytes();
         let mut raw = vec![0u8; n];
@@ -1070,8 +1068,15 @@ impl Offscreen {
             std::ptr::copy_nonoverlapping(p, raw.as_mut_ptr(), n);
             cx.device.unmap_memory(buf.memory);
         }
-        if self.pixel_bytes() == 8 {
-            return Ok(raw.chunks_exact(2).map(|c| ((u16::from_le_bytes([c[0], c[1]]) as u32 * 255 + 32767) / 65535) as u8).collect());
+        if self.format == DEEP_COLOR_FORMAT {
+            let to8 = |q: u32| ((q * 255 + 511) / 1023) as u8;
+            return Ok(raw
+                .chunks_exact(4)
+                .flat_map(|c| {
+                    let w = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+                    [to8(w & 0x3ff), to8((w >> 10) & 0x3ff), to8((w >> 20) & 0x3ff), ((w >> 30) * 85) as u8]
+                })
+                .collect());
         }
         Ok(raw)
     }

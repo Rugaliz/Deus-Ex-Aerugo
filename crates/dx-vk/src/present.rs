@@ -326,7 +326,7 @@ impl Presenter {
             cx.device.cmd_set_scissor(cb, 0, &[area]);
             cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, self.pipeline);
             cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.layout, 0, &[self.set[frame.slot]], &[]);
-            // the 16-bit scene is dithered down to the swapchain's steps, so gradients do not band
+            // the 10-bit scene is dithered down to the swapchain's steps, so gradients do not band
             let steps = if matches!(self.format, vk::Format::A2B10G10R10_UNORM_PACK32 | vk::Format::A2R10G10B10_UNORM_PACK32) { 1023.0 } else { 255.0 };
             let dither = if scene.format == crate::DEEP_COLOR_FORMAT { 1.0 / steps } else { 0.0 };
             let push = Push { gamma_exp, crosshair: crosshair as u32 as f32, size: [self.extent.width as f32, self.extent.height as f32], dither, _pad: [0.0; 3] };
