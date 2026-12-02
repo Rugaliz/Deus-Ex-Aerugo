@@ -427,6 +427,10 @@ impl Session {
         let rank_of = |a: u32, item: u32| ranks.and_then(|r| r.get(&(a, item)).copied()).unwrap_or(u32::MAX);
         // with ray-traced shadows, unlit meshes (trees) get the lights around them too, for their shadows
         let shadow_lights = !child && self.quality().rt_shadows;
+        // Aerugo (issue #3): where the renderer casts the characters' shadows by ray tracing, their blob shadows (the
+        // `Shadow` decals under pawns) are not drawn; the decals themselves stay, as the scripts keep them
+        let hide_blobs = !child && self.vk_quality.is_some_and(|q| q.rt_shadows);
+        let blob_class = if hide_blobs { self.vm.reg.class_by_name("Shadow") } else { None };
         let ang = |u: i32| (u & 0xFFFF) as f32 * std::f32::consts::TAU / 65536.0;
         let (sp, cp) = ang(cam.pitch).sin_cos();
         let (sy, cy) = ang(cam.yaw).sin_cos();
@@ -443,6 +447,9 @@ impl Session {
                 }
             }
             let Some(mut d) = self.vm.mesh_draw(a) else { continue };
+            if d.decal.is_some() && blob_class.is_some_and(|c| self.vm.class_of(a).is_some_and(|ac| self.vm.is_a(ac, c))) {
+                continue;
+            }
             // decals are drawn with the surfaces they stick to, not as sprites of the walk
             if let Some((set, _)) = picked {
                 if d.decal.is_none() && !set.contains(&a) {

@@ -152,6 +152,7 @@ impl Session {
         let lighting = dx_light::collect(&mut self.vm.reg, self.map_pkg, &self.view.model);
         let quality = self.quality();
         let mut r = dx_vk::renderer::Renderer::with_quality(&mut self.view, Some(&lighting), vk_validation(), instance_extensions, quality).map_err(|e| e.to_string())?;
+        self.vk_quality = Some(r.quality());
         if r.quality() != dx_vk::Quality::ORIGINAL {
             eprintln!("picture options: {:?}", r.quality());
         }
@@ -326,6 +327,7 @@ impl Session {
             let lighting = dx_light::collect(&mut self.vm.reg, self.map_pkg, &self.view.model);
             let quality = self.quality();
             let r = dx_vk::renderer::Renderer::with_quality(&mut self.view, Some(&lighting), vk_validation(), &[], quality).map_err(|e| e.to_string())?;
+            self.vk_quality = Some(r.quality());
             if r.quality() != dx_vk::Quality::ORIGINAL {
                 eprintln!("picture options: {:?}", r.quality());
             }

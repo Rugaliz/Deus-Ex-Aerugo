@@ -99,6 +99,14 @@ fn characters_get_ray_traced_shadows() {
     let spot = [at[0] + fwd[0] * 130.0, at[1] + fwd[1] * 130.0, at[2]];
     let face = ((yaw + 32768) & 0xFFFF) as f32 * 360.0 / 65536.0;
     s.teleport(spot, face);
+    // the blob shadows under the characters are not drawn with ray-traced shadows (issue #3): without them in both
+    // pictures, what changes is the ray tracing alone
+    let shadow = s.vm.reg.class_by_name("Shadow").unwrap();
+    for a in s.vm.live_actors() {
+        if s.vm.class_of(a).is_some_and(|c| s.vm.is_a(c, shadow)) {
+            s.vm.call_by_name(a, "Destroy", vec![]).unwrap();
+        }
+    }
     for _ in 0..10 {
         s.step(&dx_play::Input::default(), DT);
     }

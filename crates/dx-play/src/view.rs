@@ -105,7 +105,9 @@ impl Session {
     /// (with the world's lighting sent again in full).
     pub fn follow_quality(&mut self, r: &mut dx_vk::renderer::Renderer) -> Result<(), String> {
         let q = self.quality();
-        if r.set_quality(q).map_err(|e| e.to_string())? {
+        let changed = r.set_quality(q).map_err(|e| e.to_string())?;
+        self.vk_quality = Some(r.quality());
+        if changed {
             self.reload_vk_world(r)?;
             self.world_light = None;
             self.wants_world_light = true;

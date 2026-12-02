@@ -69,3 +69,30 @@ fn the_newest_decals_stay_out_of_sight() {
     assert_eq!(left, spawned[spawned.len() - left.len()..], "the newest stay, the oldest go");
     assert!(all >= 10, "ten decals or more are left: {all}");
 }
+
+/// Issue #3: with the renderer's ray-traced shadows in effect, the characters' blob shadows (`Shadow` decals) are not
+/// drawn in the main view; other decals are, and without ray tracing the blobs are too. The decals stay in the world.
+#[test]
+fn blob_shadows_give_way_to_ray_traced_ones() {
+    let Some(g) = std::env::var_os("DEUSEX_DIR").map(PathBuf::from) else { return };
+    let mut s = Session::open(&g, "01_NYC_UNATCOIsland").unwrap();
+    for _ in 0..10 {
+        s.step(&Input::default(), DT);
+    }
+    let shadow = s.vm.reg.class_by_name("Shadow").unwrap();
+    let blobs = s.vm.decals.keys().filter(|&&d| s.vm.class_of(d).is_some_and(|c| s.vm.is_a(c, shadow))).count();
+    assert!(blobs > 0, "no blob shadows to test with");
+    let decal_draws = |s: &mut Session| {
+        let cam = s.render_camera();
+        s.actor_draws(&cam).iter().filter(|d| d.decal.is_some()).count()
+    };
+    let without = decal_draws(&mut s);
+    s.vk_quality = Some(dx_vk::Quality { rt_shadows: true, ..dx_vk::Quality::ORIGINAL });
+    let with = decal_draws(&mut s);
+    assert_eq!(without - with, blobs, "{without} decals drawn without ray tracing, {with} with it");
+    // a device without ray tracing keeps them (the option asked for, not in effect)
+    s.vk_quality = Some(dx_vk::Quality::ORIGINAL);
+    assert_eq!(decal_draws(&mut s), without);
+    let left = s.vm.decals.keys().filter(|&&d| s.vm.class_of(d).is_some_and(|c| s.vm.is_a(c, shadow))).count();
+    assert_eq!(left, blobs);
+}

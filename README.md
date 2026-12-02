@@ -23,8 +23,8 @@ gameplay are the original's, because Aerugo runs the game's own scripts and data
 - **A sharper, smoother picture.** Every texture and effect at full quality, plus modern options in *Display →
   Advanced Graphics*: anisotropic texture filtering, anti-aliasing (MSAA, with smooth grates and fences), 16-bit colour
   (no banding in fog and dark areas), smooth lightmap shadows and per-pixel lighting on characters and objects; on
-  graphics cards with ray tracing, ray-traced shadows of characters, objects, trees and doors and ray-traced ambient
-  occlusion; a subtle bloom (a soft glow around lamps and light strips, off unless you turn it on). A field-of-view
+  graphics cards with ray tracing, ray-traced shadows of characters, objects, trees and doors (which replace the
+  characters' round blob shadows) and ray-traced ambient occlusion; a subtle bloom (a soft glow around lamps and light strips, off unless you turn it on). A field-of-view
   setting, and how many blood stains, bullet holes and scorch marks stay. Each option can be set back to the original
   look.
 - **Quicker conversations.** Pick a dialogue choice with the number keys `1` to `9`, as well as with the mouse.
