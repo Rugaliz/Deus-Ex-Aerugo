@@ -122,6 +122,9 @@ original game really does it:
 - **Free skill points from the pistol.** On the new game screen the pistol starts trained for nothing, but downgrading
   it refunded a trained level's price. It cannot go below trained there; a level bought on the screen can still be
   taken back.
+- **No subtitles in the intro and the endings on wide screens.** The cutscenes show their subtitles in the lower black
+  bar of a 16:9 letterbox, which has no height on a 16:9 or wider screen, so they were gone. There they now show in a
+  dark box over the picture, as in the game's other conversations; 4:3 screens keep the bars.
 
 ## How to install
 
