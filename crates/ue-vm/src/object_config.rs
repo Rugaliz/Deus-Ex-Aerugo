@@ -188,7 +188,7 @@ impl Vm {
 
     /// `StaticFindObject(UClass, ANY_PACKAGE, name)`: `ini:`/`usr:` names resolved through the configuration first
     /// (`ResolveName`), then a dotted path or a plain class name.
-    fn find_class_any(&mut self, name: &str) -> Option<ClassId> {
+    pub(crate) fn find_class_any(&mut self, name: &str) -> Option<ClassId> {
         let mut name = name.to_string();
         let lower = name.get(..4).map(str::to_ascii_lowercase);
         let ini = lower.as_deref() == Some("ini:");

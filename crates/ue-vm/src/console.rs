@@ -44,7 +44,7 @@ pub enum HostExec {
     Alias,
     /// `UWindowsViewport::Exec`'s own commands (display modes).
     Window,
-    /// `GET INPUT <key>` / `SET INPUT <key> <command>`: the key bindings (properties of the class `Input`).
+    /// `GET INPUT <key>` / `SET INPUT <key> <command>` (or the class `InputExt`): the key bindings (properties of the class `Input`).
     InputConfig,
 }
 
@@ -269,6 +269,28 @@ impl Vm {
             self.host_console = Some(host);
         }
         out
+    }
+
+    /// `GET <class> ...` / `SET <class> ...` where the class is `Engine.Input` or one derived from it (`InputExt`).
+    fn names_input_class(&mut self, cmd: &str) -> bool {
+        let mut s = cmd;
+        if !parse_command(&mut s, "GET") && !parse_command(&mut s, "SET") {
+            return false;
+        }
+        let Some(token) = parse_token(&mut s, 0x100, true) else { return false };
+        if token.eq_ignore_ascii_case("Input") || token.eq_ignore_ascii_case("Engine.Input") {
+            return true;
+        }
+        // the engine's input class (`[Engine.Engine] Input=`, Deus Ex's `Extension.InputExt`) is native only: the
+        // registry does not have it, the original finds it by name or path
+        if let Some(path) = self.reg.config_value("System", "Engine.Engine", "Input").map(|v| ue_config::unquote(&v)) {
+            let short = path.rsplit('.').next().unwrap_or(&path);
+            if token.eq_ignore_ascii_case(&path) || token.eq_ignore_ascii_case(short) {
+                return true;
+            }
+        }
+        let (Some(class), Some(input)) = (self.find_class_any(&token), self.reg.class_by_path("Engine.Input")) else { return false };
+        self.is_a(class, input)
     }
 
     /// `Actor.ConsoleCommand`: the line goes to the game engine; its output is returned.
@@ -532,9 +554,9 @@ impl Vm {
             return Ok(true);
         }
         // `UObject::StaticExec` (Core 10153110). The input system's key bindings are properties of the class `Input`
-        // made by its constructor (one per key name): the host keeps them
-        let (mut g, mut t) = (cmd, cmd);
-        if (parse_command(&mut g, "GET") && parse_command(&mut g, "INPUT")) || (parse_command(&mut t, "SET") && parse_command(&mut t, "INPUT")) {
+        // made by its constructor (one per key name): the host keeps them. `FindField` finds them on subclasses too: the
+        // Customize Keys menu sets them on `InputExt`
+        if self.names_input_class(cmd) {
             if let Some(text) = self.host_exec(HostExec::InputConfig, cmd) {
                 if !text.is_empty() {
                     out.log(text);

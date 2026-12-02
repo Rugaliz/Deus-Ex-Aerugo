@@ -115,3 +115,30 @@ fn the_console_types_after_talk() {
     s.console_key_event(0x1B, 1, 0.0);
     assert!(!s.console_key_type('x'));
 }
+
+/// Issue #2: the Customize Keys menu binds with `SET InputExt <key> <command>` (`InputExt` derives from `Input`, whose
+/// key properties `FindField` finds on it); the binding must reach the input layer and the user's `Input.ini`.
+#[test]
+fn customize_keys_bindings_are_kept() {
+    let Some(mut s) = session() else { return };
+    let p = s.player;
+    let f9 = dx_input::key_code("F9").unwrap();
+    assert_eq!(text(cmd(&mut s, p, "SET InputExt F9 ShowScores")), "");
+    assert_eq!(text(cmd(&mut s, p, "KEYBINDING F9")), "ShowScores");
+    assert_eq!(text(cmd(&mut s, p, "GET InputExt F9")), "ShowScores");
+    s.step_bound(1.0 / 30.0);
+    assert_eq!(s.input.bindings.binding(f9), Some("ShowScores"));
+    let ini = std::fs::read_to_string(dx_play::config_dir().unwrap().join("Input.ini")).unwrap();
+    assert!(ini.lines().any(|l| l == "F9=ShowScores"), "{ini}");
+    // a new session reads it back
+    assert_eq!(dx_play::load_bindings().binding(f9), Some("ShowScores"));
+    // the menu clears a key with no command
+    cmd(&mut s, p, "SET InputExt F9");
+    s.step_bound(1.0 / 30.0);
+    assert_eq!(s.input.bindings.binding(f9), None);
+    assert_eq!(dx_play::load_bindings().binding(f9), None);
+    // the class itself still works, and a class that is not an input class still goes to the object system
+    cmd(&mut s, p, "SET Input F9 Jump");
+    assert_eq!(text(cmd(&mut s, p, "KEYBINDING F9")), "Jump");
+    assert_eq!(text(cmd(&mut s, p, "GET DeusExPlayer F9")), "Unrecognized property F9");
+}

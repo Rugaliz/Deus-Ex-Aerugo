@@ -257,6 +257,32 @@ fn a_pad_button_can_be_bound_in_the_key_screen() {
     assert!(commands.iter().any(|c| c.contains("Joy3")), "{commands:?}");
 }
 
+/// Issue #2: a key bound in the key screen is kept once the screen saves (`SET InputExt <key> <alias>`).
+#[test]
+fn a_binding_made_in_the_key_screen_is_saved() {
+    let Some(mut s) = open("00_Training") else { return };
+    let mut p = PadUi::default();
+    s.exec("ShowMainMenu");
+    run(&mut s, 30);
+    assert!(s.open_menu_screen("MenuScreenCustomizeKeys"));
+    run(&mut s, 30);
+    let root = s.vm.ui_root(s.player);
+    let screen = s.vm.ui_find_child(root, "MenuScreenCustomizeKeys");
+    let list = obj(&s, screen, "lstKeys");
+    let Ok(Value::Int(row)) = s.vm.call_by_name(list, "IndexToRowId", vec![Value::Int(0)]) else { panic!() };
+    s.vm.call_by_name(list, "SelectRow", vec![Value::Int(row), Value::Bool(true)]).unwrap();
+    s.vm.call_by_name(screen, "SetFocusWindow", vec![Value::Obj(list)]).unwrap();
+    s.vm.call_by_name(screen, "ListRowActivated", vec![Value::Obj(list), Value::Int(row)]).unwrap();
+    run(&mut s, 5);
+    tap(&mut s, &mut p, "Joy3");
+    let Ok(Value::Str(alias)) = s.vm.get_prop(screen, "AliasNames", 0) else { panic!() };
+    s.vm.call_by_name(screen, "SaveSettings", vec![]).unwrap();
+    run(&mut s, 5);
+    let joy3 = dx_input::key_code("Joy3").unwrap();
+    assert_eq!(s.input.bindings.binding(joy3), Some(alias.as_str()));
+    assert_eq!(dx_play::load_bindings().binding(joy3), Some(alias.as_str()));
+}
+
 #[test]
 fn a_screen_that_closes_does_not_keep_the_button() {
     let Some(mut s) = open("00_Training") else { return };
