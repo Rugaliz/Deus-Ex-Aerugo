@@ -1031,8 +1031,8 @@ impl Vm {
             let st = self.gc_mut(g);
             st.canvas = true;
             st.draw_enabled = true;
-            st.h_mul = hm;
-            st.v_mul = vm;
+            st.h_mul = hm as f32;
+            st.v_mul = vm as f32;
             st.clip = [0.0, 0.0, 0.0, 0.0, rw, rh];
         }
         let (px, py) = (self.wf_pub(root, "mouseX") - hx, self.wf_pub(root, "mouseY") - hy);

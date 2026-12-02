@@ -11,7 +11,13 @@ impl Vm {
         let mut clip = [0.0, 0.0, 0.0, 0.0, width, height];
         if parent != 0 {
             let pg = self.wo_ref_pub(parent, "wGc");
-            let pc = self.gc_state(pg).clip;
+            let mut pc = self.gc_state(pg).clip;
+            // the scaled window's units are the parent's / scale
+            if let Some((s, k)) = self.ui.scaled {
+                if s == w {
+                    pc = pc.map(|v| v / k);
+                }
+            }
             clip[0] = self.wf_pub(w, "x") + pc[0];
             clip[1] = pc[1] + self.wf_pub(w, "y");
             let (l, t) = (clip[0] + clip[2], clip[1] + clip[3]);
@@ -68,14 +74,42 @@ impl Vm {
         self.ui.actor_cmds.clear();
         self.ui.cmd_seq = 0;
         if root != 0 {
+            self.ui_follow_hud_scale(root);
             let (hm, vm) = (self.wi_pub(root, "hMultiplier").max(1), self.wi_pub(root, "vMultiplier").max(1));
             // `PostRender` looks the cursor's window up before the tree is drawn
             let under = self.ui_mouse_window(root, 0);
             self.ui_draw_raw_background(root, hm, vm);
-            self.ui_draw_tree(root, hm, vm);
+            self.ui_draw_tree(root, hm as f32, vm as f32);
             self.ui_draw_cursor(root, hm, vm, under);
         }
         std::mem::take(&mut self.ui.draw)
+    }
+
+    /// Aerugo's HUD scale (issue #4): `AerugoSettings.HUDScale` (percent, 50..100; 100 the original) for the root's
+    /// `hud` (`DeusExRootWindow`). The HUD is laid out again when the scale changes, or when it was hidden then and
+    /// shows at another size (`ConfigureChild` leaves a hidden window as it is).
+    fn ui_follow_hud_scale(&mut self, root: u32) {
+        let pct = self.default_value_of("AerugoSettings", "HUDScale", 0).and_then(|v| v.as_i32()).unwrap_or(100).clamp(50, 100);
+        let hud = match self.get_prop(root, "hud", 0) {
+            Ok(Value::Obj(h)) if self.is_live(h) => h,
+            _ => 0,
+        };
+        let want = (hud != 0 && pct < 100).then_some((hud, pct as f32 / 100.0));
+        let before = std::mem::replace(&mut self.ui.scaled, want);
+        let (rw, rh) = (self.wf_pub(root, "width"), self.wf_pub(root, "height"));
+        let mut todo = [before.map(|s| s.0), want.map(|s| s.0)];
+        if todo[0] == todo[1] {
+            todo[0] = None;
+        }
+        for w in todo.into_iter().flatten() {
+            if !self.is_live(w) || !self.wb_pub(w, "bIsVisible") || self.wo_pub(w, "winParent") != root {
+                continue;
+            }
+            let k = want.filter(|s| s.0 == w).map_or(1.0, |s| s.1);
+            if before != want || self.wf_pub(w, "width") != rw / k || self.wf_pub(w, "height") != rh / k {
+                self.ui_resize_child(w);
+            }
+        }
     }
 
     /// Lets `ViewportWindow`s emit 3D views (the caller must draw `ui_views`); without it they show their default texture.
@@ -120,8 +154,8 @@ impl Vm {
             let raw = self.color_bytes(root, "rawColor");
             let st = self.gc_mut(g);
             st.canvas = true;
-            st.h_mul = hm.max(1);
-            st.v_mul = vm.max(1);
+            st.h_mul = hm.max(1) as f32;
+            st.v_mul = vm.max(1) as f32;
             st.draw_enabled = true;
             st.set_style(1);
             st.tile_color = raw;
@@ -165,7 +199,12 @@ impl Vm {
         }
     }
 
-    fn ui_draw_tree(&mut self, w: u32, hm: i32, vm: i32) {
+    fn ui_draw_tree(&mut self, w: u32, hm: f32, vm: f32) {
+        // the scaled window (Aerugo's HUD scale) and what is in it are drawn smaller
+        let (hm, vm) = match self.ui.scaled {
+            Some((s, k)) if s == w => (hm * k, vm * k),
+            _ => (hm, vm),
+        };
         self.ui_lock_pub(w);
         let g = self.wo_ref_pub(w, "wGc");
         let clip = if g != 0 { self.gc_state(g).clip } else { [0.0; 6] };
@@ -174,8 +213,8 @@ impl Vm {
             {
                 let st = self.gc_mut(g);
                 st.canvas = true;
-                st.h_mul = hm.max(1);
-                st.v_mul = vm.max(1);
+                st.h_mul = hm;
+                st.v_mul = vm;
             }
             // the background texture
             let bg = self.wo_ref_pub(w, "background");

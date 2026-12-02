@@ -350,3 +350,112 @@ fn shot_of_the_aerugo_credits() {
     r.take().unwrap().destroy();
 }
 
+
+/// The HUD size of Game Options (issue #4, `AerugoSettings.HUDScale`): moving the slider shows the HUD over the
+/// paused game at that size at once; Cancel puts the old size back; leaving the screen hides the HUD again. At 50% the HUD
+/// is laid out in twice the root's area and drawn at half size, so it still reaches the screen's edges, and what it
+/// projects (the frob display's brackets) lands in its own units.
+#[test]
+fn the_hud_size_slider_scales_the_hud_live() {
+    let Some(mut s) = common::new_game(DT) else { return };
+    let (sw, sh) = (1920, 1080);
+    s.ui_quads(sw, sh);
+    let root = s.vm.ui_root(s.player);
+    let hud = obj(&mut s, root, "hud");
+    let belt = obj(&mut s, hud, "belt");
+    let frob = obj(&mut s, hud, "frobDisplay");
+    let [_, _, rw, rh] = s.vm.ui_geometry(root);
+    assert_eq!((rw, rh), (960.0, 540.0), "1920x1080: the root multiplier is 2");
+    assert_eq!(s.vm.ui_geometry(hud), [0.0, 0.0, 960.0, 540.0], "100%: the original's HUD");
+    // a point in front of the player, as the frob display projects it
+    let eye = s.vm.location(s.player);
+    let yaw = s.vm.rotation(s.player)[1];
+    let fwd = ue_vm::rotate_vector([1.0, 0.0, 0.0], [0, yaw, 0], false);
+    let spot = [eye[0] + fwd[0] * 300.0 + fwd[1] * 60.0, eye[1] + fwd[1] * 300.0 - fwd[0] * 60.0, eye[2]];
+    let before = s.vm.ui_convert_vector(frob, spot);
+    // Esc: the main menu pauses the game, then Settings > Game Options
+    s.exec("ShowMainMenu");
+    s.step_bound(DT);
+    assert!(s.open_menu_screen("MenuScreenOptions"));
+    s.step_bound(DT);
+    s.ui_quads(sw, sh);
+    assert!(!s.vm.ui_window_visible(hud), "the menu hides the HUD");
+    let screen = find_window(&mut s, root, "MenuScreenOptions");
+    let slider = find_window(&mut s, screen, "MenuChoice_AerugoHUDScale");
+    assert_ne!(slider, 0, "the HUD size row");
+    // the last row, and the slider inside the screen
+    let client = find_window(&mut s, screen, "MenuUIClientWindow");
+    let rows = s.vm.ui_geometry(slider);
+    let bar_win = find_window(&mut s, slider, "MenuUISliderButtonWindow");
+    let bar = s.vm.ui_geometry(bar_win);
+    let inner = s.vm.ui_geometry(client);
+    assert!(rows[0] + bar[0] + bar[2] <= inner[2] && rows[1] + rows[3] <= inner[3], "{rows:?} {bar:?} in {inner:?}");
+    // the help line below it, inside the panel
+    let help = find_window(&mut s, screen, "MenuUIHelpWindow");
+    let h = s.vm.ui_geometry(help);
+    assert!(h[1] >= inner[1] + rows[1] + rows[3] && h[1] + h[3] <= inner[1] + inner[3], "help {h:?}, row {rows:?}, client {inner:?}");
+    s.vm.call_by_name(slider, "SetValue", vec![Value::Float(50.0)]).unwrap();
+    s.vm.call_by_name(slider, "ScalePositionChanged", vec![Value::Obj(0), Value::Int(0), Value::Float(50.0), Value::Bool(false)]).unwrap();
+    let quads = s.ui_quads(sw, sh);
+    assert!(s.vm.ui_window_visible(hud), "the HUD shows over the paused game");
+    assert_eq!(s.vm.default_value_of("AerugoSettings", "HUDScale", 0), Some(Value::Int(50)));
+    assert_eq!(s.vm.ui_geometry(hud), [0.0, 0.0, 1920.0, 1080.0], "laid out in twice the root's area");
+    let b = s.vm.ui_geometry(belt);
+    assert_eq!((b[0] + b[2], b[1] + b[3]), (1920.0, 1080.0), "the belt still in the bottom right corner");
+    assert!(quads.iter().all(|q| q.rect[0] >= -0.5 && q.rect[1] >= -0.5 && q.rect[0] + q.rect[2] <= sw as f32 + 0.5 && q.rect[1] + q.rect[3] <= sh as f32 + 0.5), "everything on screen");
+    let half = s.vm.ui_convert_vector(frob, spot);
+    assert_eq!(half.0, before.0);
+    assert!((half.1 - 2.0 * before.1).abs() <= 2.0 && (half.2 - 2.0 * before.2).abs() <= 2.0, "{before:?} -> {half:?}");
+    // Cancel: the size the screen opened with
+    s.vm.call_by_name(slider, "CancelSetting", vec![]).unwrap();
+    s.ui_quads(sw, sh);
+    assert_eq!(s.vm.default_value_of("AerugoSettings", "HUDScale", 0), Some(Value::Int(100)));
+    assert_eq!(s.vm.ui_geometry(hud), [0.0, 0.0, 960.0, 540.0]);
+    // 75% kept: saved, and the HUD hidden again when the screen goes back to the previous one
+    s.vm.call_by_name(slider, "SetValue", vec![Value::Float(75.0)]).unwrap();
+    s.vm.call_by_name(slider, "ScalePositionChanged", vec![Value::Obj(0), Value::Int(5), Value::Float(75.0), Value::Bool(true)]).unwrap();
+    s.vm.call_by_name(slider, "SaveSetting", vec![]).unwrap();
+    s.vm.call_by_name(root, "PopWindow", vec![]).unwrap();
+    s.ui_quads(sw, sh);
+    assert!(!s.vm.ui_window_visible(hud), "hidden again over the menus");
+    s.vm.call_by_name(root, "ClearWindowStack", vec![]).unwrap();
+    s.step_bound(DT);
+    s.ui_quads(sw, sh);
+    assert!(s.vm.ui_window_visible(hud), "back in the game");
+    assert_eq!(s.vm.ui_geometry(hud), [0.0, 0.0, 1280.0, 720.0], "75%");
+    // saved (the session's config; the file is shared with the other tests of this binary, running at the same time)
+    assert_eq!(s.vm.reg.config_value("Aerugo", "Aerugo.AerugoSettings", "HUDScale").as_deref(), Some("75"));
+}
+
+/// Pictures of the HUD at 100%, 75% and 50% at 1920x1080, and of Game Options with the HUD shown at 75%; needs
+/// a Vulkan device.
+#[test]
+#[ignore]
+fn shots_of_the_hud_sizes() {
+    let Some(mut s) = common::new_game(DT) else { return };
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../out/screenshots");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut r = None;
+    for pct in [100, 75, 50] {
+        s.vm.set_class_default("AerugoSettings", "HUDScale", 0, Value::Int(pct)).unwrap();
+        s.step_bound(DT);
+        let img = s.render_vk(&mut r, 1920, 1080).unwrap();
+        std::fs::write(dir.join(format!("hud_scale_{pct}.png")), dx_soft::png(img.width, img.height, &img.rgba)).unwrap();
+    }
+    s.vm.set_class_default("AerugoSettings", "HUDScale", 0, Value::Int(100)).unwrap();
+    s.exec("ShowMainMenu");
+    s.step_bound(DT);
+    assert!(s.open_menu_screen("MenuScreenOptions"));
+    s.step_bound(DT);
+    let root = s.vm.ui_root(s.player);
+    let screen = find_window(&mut s, root, "MenuScreenOptions");
+    let slider = find_window(&mut s, screen, "MenuChoice_AerugoHUDScale");
+    s.vm.call_by_name(slider, "SetValue", vec![Value::Float(75.0)]).unwrap();
+    s.vm.call_by_name(slider, "ScalePositionChanged", vec![Value::Obj(0), Value::Int(5), Value::Float(75.0), Value::Bool(false)]).unwrap();
+    s.step_bound(DT);
+    let img = s.render_vk(&mut r, 1920, 1080).unwrap();
+    std::fs::write(dir.join("hud_scale_menu_75.png"), dx_soft::png(img.width, img.height, &img.rgba)).unwrap();
+    r.take().unwrap().destroy();
+}
+
+

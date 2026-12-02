@@ -37,6 +37,9 @@ var config int WideView;
 // a soft glow around the brightest parts of the picture (lamps, light strips, the sun on water): 0 off as the original,
 // 1 subtle
 var config int Bloom;
+// the size of the HUD in percent of the size the game picks for the screen (the root window's whole multiplier):
+// 100 as the original, down to 50; the HUD stays anchored to the screen's edges
+var config int HUDScale;
 
 defaultproperties
 {
@@ -56,4 +59,5 @@ defaultproperties
 	DialogueKeys=1
 	WideView=0
 	Bloom=0
+	HUDScale=100
 }

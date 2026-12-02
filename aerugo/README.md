@@ -24,14 +24,16 @@ copy the new `System/Aerugo.u` here.
 | `DialogueKeys` | in a conversation showing choices, the number keys `1`..`9` and `0` pick that choice; 0 as the original (mouse, arrow keys and Enter) | 1 |
 | `WideView` | the field of view on wide screens: 0 as the original (the angle spans the whole screen width), 1 wider (the angle is for a 4:3 picture and wider screens see more at the sides, "Hor+") | 0 |
 | `Bloom` | a soft glow around the brightest parts of the picture (lamps, light strips): 0 off, as the original; 1 subtle | 0 |
+| `HUDScale` | the size of the HUD in percent of the size the game picks for the screen (its whole UI multiplier), 50 to 100; the HUD stays anchored to the screen's edges. The Game Options slider shows the HUD over the paused game while it moves | 100 |
 | `MaxDecals` | how many of the newest decals (blood, bullet holes, scorch marks) stay out of sight; older ones go as in the original (unseen for a second, some 20 s after they appeared); 0 as the original | 1000 |
 
 Menu choices (`MenuChoice_Aerugo*`): vertical sync, frame rate limit, mouse DPI, output rate, loudness, a mouse sensitivity
 slider in half steps from 0.5 to 10 labelled with the mouse travel of a full turn (54.8 cm / sensitivity once the
-DPI is right), and an empty row.
+DPI is right), a HUD size slider (50% to 100% in steps of 5) and an empty row.
 
 The port (`Vm::apply_port_menus`) lists them in the stock screens' `choices`: Display Settings shows brightness,
 full screen, resolution, vertical sync, frame rate limit and mouse DPI (no render device, texture depth, texture
-detail, detail textures or decals: the port always draws at the best quality); Sound Settings shows the three
+detail, detail textures or decals: the port always draws at the best quality); Game Options gets HUD Size as a tenth
+row (its help line moves below it); Sound Settings shows the three
 volumes, an empty row (the art's fourth slider), output rate, reverse stereo and surround (effect channels are fixed
 at 128, sound quality and 3D hardware are gone); Controls has the new sensitivity slider.

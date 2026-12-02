@@ -88,8 +88,8 @@ pub struct GcState {
     pub v_align: u8,
     pub word_wrap: bool,
     pub parse_meta: bool,
-    pub h_mul: i32,
-    pub v_mul: i32,
+    pub h_mul: f32,
+    pub v_mul: f32,
 }
 
 impl Default for GcState {
@@ -118,8 +118,8 @@ impl Default for GcState {
             v_align: 0,
             word_wrap: true,
             parse_meta: true,
-            h_mul: 1,
-            v_mul: 1,
+            h_mul: 1.0,
+            v_mul: 1.0,
         }
     }
 }
@@ -652,14 +652,14 @@ impl Vm {
         if w > 0.0 && h > 0.0 && ul > 0.0 && vl > 0.0 {
             // the original snaps each value to a whole pixel/texel before the canvas: trunc(v + 0.1)
             let n = |v: f32| (v as f64 + 0.1).trunc() as i32 as f32;
-            let (hm, vm) = (gc.h_mul as f32, gc.v_mul as f32);
-            let (sw, sh) = (n(w) * hm, n(h) * vm);
+            let (hm, vm) = (gc.h_mul, gc.v_mul);
+            let [px, py, sw, sh] = to_pixels(n(x), n(y), n(w), n(h), hm, vm);
             if sw > 0.0 && sh > 0.0 {
                 // `UCanvas::DrawTile` draws the texture's current animation frame (`Texture.Get(CurrentTime)`), masked
                 // when that frame is `bMasked` whatever the GC's own flags
                 let tex = self.texture_get(tex, self.ui.viewport_time);
                 let poly_flags = gc.poly_flags | if self.texture_masked(tex) { 2 } else { 0 };
-                self.ui.draw.push(DrawCmd { tex, x: n(x) * hm, y: n(y) * vm, w: sw, h: sh, u: n(u), v: n(v), ul: n(ul), vl: n(vl), color: gc.tile_plane(), poly_flags });
+                self.ui.draw.push(DrawCmd { tex, x: px, y: py, w: sw, h: sh, u: n(u), v: n(v), ul: n(ul), vl: n(vl), color: gc.tile_plane(), poly_flags });
             }
         }
     }
@@ -840,14 +840,15 @@ impl Vm {
         // each value snapped to a whole pixel/texel as the original's `DrawChar`: trunc(v + 0.1)
         let n = |v: f32| (v as f64 + 0.1).trunc() as i32 as f32;
         if w > 0.0 && h > 0.0 && gc.draw_enabled && gc.canvas {
-            let (hm, vm) = (gc.h_mul as f32, gc.v_mul as f32);
+            let (hm, vm) = (gc.h_mul, gc.v_mul);
             let (sw, sh) = (n(w), n(h));
             if sw > 0.0 && sh > 0.0 {
-                self.ui.draw.push(DrawCmd { tex: g.tex, x: n(gx) * hm, y: n(gy) * vm, w: sw * hm, h: sh * vm, u: n(u), v: n(v), ul: sw, vl: sh, color: plane, poly_flags: gc.text_poly_flags });
+                let [px, py, pw, ph] = to_pixels(n(gx), n(gy), sw, sh, hm, vm);
+                self.ui.draw.push(DrawCmd { tex: g.tex, x: px, y: py, w: pw, h: ph, u: n(u), v: n(v), ul: sw, vl: sh, color: plane, poly_flags: gc.text_poly_flags });
             }
         }
         if underline && gc.underline_tex != 0 && gc.underline_height > 0.0 && gc.draw_enabled && gc.canvas {
-            let (hm, vm) = (gc.h_mul as f32, gc.v_mul as f32);
+            let (hm, vm) = (gc.h_mul, gc.v_mul);
             let uy = g.h as f32 - gc.baseline_offset + oy + y;
             let (mut lx, mut ly, mut lw, mut lh) = (x + ox, uy, (g.w - 1) as f32, gc.underline_height);
             // the texel window moves with a cut at the left or top
@@ -869,7 +870,8 @@ impl Vm {
                 lh = top + chh - ly;
             }
             if lw > 0.0 && lh > 0.0 && n(lw) > 0.0 && n(lh) > 0.0 {
-                self.ui.draw.push(DrawCmd { tex: gc.underline_tex, x: n(lx) * hm, y: n(ly) * vm, w: n(lw) * hm, h: n(lh) * vm, u: n(lu), v: n(lv), ul: n(lw), vl: n(lh), color: plane, poly_flags: gc.text_poly_flags });
+                let [px, py, pw, ph] = to_pixels(n(lx), n(ly), n(lw), n(lh), hm, vm);
+                self.ui.draw.push(DrawCmd { tex: gc.underline_tex, x: px, y: py, w: pw, h: ph, u: n(lu), v: n(lv), ul: n(lw), vl: n(lh), color: plane, poly_flags: gc.text_poly_flags });
             }
         }
         (g.w as f32, g.h as f32)
@@ -1023,4 +1025,13 @@ impl Vm {
             _ => String::new(),
         }
     }
+}
+
+/// A rectangle in window units to screen pixels by the multipliers. With the original's whole multipliers this is a
+/// plain product; Aerugo's HUD scale makes them fractional, and the edges are then rounded to whole pixels, so
+/// neighbouring tiles meet without seams or overlaps.
+fn to_pixels(x: f32, y: f32, w: f32, h: f32, hm: f32, vm: f32) -> [f32; 4] {
+    let (x0, y0) = ((x * hm).round(), (y * vm).round());
+    let (x1, y1) = (((x + w) * hm).round(), ((y + h) * vm).round());
+    [x0, y0, x1 - x0, y1 - y0]
 }

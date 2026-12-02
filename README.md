@@ -25,7 +25,8 @@ gameplay are the original's, because Aerugo runs the game's own scripts and data
   (no banding in fog and dark areas), smooth lightmap shadows and per-pixel lighting on characters and objects; on
   graphics cards with ray tracing, ray-traced shadows of characters, objects, trees and doors (which replace the
   characters' round blob shadows) and ray-traced ambient occlusion; a subtle bloom (a soft glow around lamps and light strips, off unless you turn it on). A field-of-view
-  setting, and how many blood stains, bullet holes and scorch marks stay. Each option can be set back to the original
+  setting, a HUD size slider (Game Options; the HUD shows over the paused game while you move it), and how many blood
+  stains, bullet holes and scorch marks stay. Each option can be set back to the original
   look.
 - **Quicker conversations.** Pick a dialogue choice with the number keys `1` to `9`, as well as with the mouse.
 - **Play with a controller.** Any pad SDL knows works, in play and in every screen: the left stick moves the cursor in

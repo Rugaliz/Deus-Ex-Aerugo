@@ -51,6 +51,10 @@ pub struct ViewInfo {
 /// Window system state that is not part of any object.
 #[derive(Debug, Default)]
 pub struct UiState {
+    /// Aerugo's HUD scale (issue #4): the window drawn smaller and its scale (0..1), a child of the root at its origin.
+    /// It is laid out in a virtual area of the root's size / scale and drawn with the root's multiplier x scale, so
+    /// what is anchored to its edges stays at the screen's edges. `None`: everything as the original.
+    pub scaled: Option<(u32, f32)>,
     /// Root windows, newest first (the original's global list).
     pub roots: Vec<u32>,
     /// Per-state appearance of button windows (the original keeps it in a native array).
@@ -776,7 +780,12 @@ impl Vm {
     /// `ResizeChild`: computes the window's place from its alignment, margins and preferred size inside its parent.
     pub(crate) fn ui_resize_child(&mut self, w: u32) {
         let parent = self.wo(w, "winParent");
-        let (pw, ph) = if parent != 0 { (self.wf(parent, "width"), self.wf(parent, "height")) } else { (0.0, 0.0) };
+        let (mut pw, mut ph) = if parent != 0 { (self.wf(parent, "width"), self.wf(parent, "height")) } else { (0.0, 0.0) };
+        if let Some((s, k)) = self.ui.scaled {
+            if s == w {
+                (pw, ph) = (pw / k, ph / k);
+            }
+        }
         let (h_align, v_align) = (self.wi(w, "winHAlign"), self.wi(w, "winVAlign"));
         let (hm0, hm1, vm0, vm1) = (self.wf(w, "hMargin0"), self.wf(w, "hMargin1"), self.wf(w, "vMargin0"), self.wf(w, "vMargin1"));
         let full_w = h_align == HALIGN_FULL;
@@ -995,7 +1004,11 @@ impl Vm {
             return (false, self.wf(w, "width") * 0.5, self.wf(w, "height") * 0.5);
         }
         let (ok, x, y) = self.ui_convert_vector(parent, p);
-        (ok, x - self.wf(w, "x"), y - self.wf(w, "y"))
+        let (x, y) = (x - self.wf(w, "x"), y - self.wf(w, "y"));
+        match self.ui.scaled {
+            Some((s, k)) if s == w => (ok, x / k, y / k),
+            _ => (ok, x, y),
+        }
     }
 
     /// The inline projection of the root and viewport windows' `ConvertVectorToCoordinates` through master frame `v`
@@ -1034,6 +1047,11 @@ impl Vm {
         } else {
             self.get_prop(w, name, 0).ok().and_then(|v| v.as_f32()).unwrap_or(0.0)
         }
+    }
+
+    /// Whether a window is shown (`bIsVisible`).
+    pub fn ui_window_visible(&self, w: u32) -> bool {
+        w != 0 && self.wb(w, "bIsVisible")
     }
 
     pub fn ui_geometry(&self, w: u32) -> [f32; 4] {

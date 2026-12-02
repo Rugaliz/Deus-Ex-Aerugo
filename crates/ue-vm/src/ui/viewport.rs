@@ -262,7 +262,7 @@ impl Vm {
             let st: GcState = self.gc_state(g);
             let (ox, oy) = (st.clip[0], st.clip[1]);
             let (width, height) = (self.wf_pub(w, "width"), self.wf_pub(w, "height"));
-            let (hm, vm) = (st.h_mul as f32, st.v_mul as f32);
+            let (hm, vm) = (st.h_mul, st.v_mul);
             if width > 0.0 && height > 0.0 {
                 let origin = self.wo_pub(w, "originActor");
                 let player = self.viewport_player(w);

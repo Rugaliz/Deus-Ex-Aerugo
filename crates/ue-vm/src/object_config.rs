@@ -302,7 +302,8 @@ impl Vm {
     /// texture depth and detail, detail textures, decals, effect channels, sample format, 3D hardware), with vertical
     /// sync, frame rate limit, mouse DPI, field of view, a button to the Advanced Graphics screen (`MenuScreenAerugoGraphics`)
     /// and output rate and loudness control of the port's own; the controls screen's mouse sensitivity in
-    /// half steps labelled with the travel of a full turn. Choices are listed in the screens' `choices` defaults (a
+    /// half steps labelled with the travel of a full turn; the HUD size slider below Game Options' own rows (the
+    /// Display screen is too narrow for a slider). Choices are listed in the screens' `choices` defaults (a
     /// `None` is skipped and the others close up; an empty row keeps the Sound screen's art lined up).
     pub fn apply_port_menus(&mut self) {
         let screens: [(&str, &[&str]); 2] = [
@@ -326,6 +327,17 @@ impl Vm {
             for i in 0..dim {
                 let v = list.get(i as usize).and_then(|n| class_ref(self, n)).unwrap_or(Value::Obj(0));
                 let _ = self.set_class_default(screen, "choices", i, v);
+            }
+        }
+        // Game Options: the HUD size in the first free row
+        if let (Some(dim), Some(hud)) = (self.reg.class_by_name("MenuScreenOptions").and_then(|c| self.reg.find_prop(c, "choices")).map(|p| p.dim), class_ref(self, "MenuChoice_AerugoHUDScale")) {
+            if let Some(i) = (0..dim).find(|&i| matches!(self.default_value_of("MenuScreenOptions", "choices", i), Some(Value::Obj(0)) | None)) {
+                let _ = self.set_class_default("MenuScreenOptions", "choices", i, hud);
+                // the help line (354: from 377 to 404 in the screen) goes below the new tenth row (373 to 394), still
+                // inside the panel (to 429)
+                if i == 9 && self.default_value_of("MenuScreenOptions", "helpPosY", 0) == Some(Value::Int(354)) {
+                    let _ = self.set_class_default("MenuScreenOptions", "helpPosY", 0, Value::Int(374));
+                }
             }
         }
         // the controls screen: its sensitivity slider replaced in place
