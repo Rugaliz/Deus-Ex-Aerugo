@@ -193,9 +193,10 @@ fn record_scene(cx: &Context, world: &World, movers: Movers, actors_gpu: &mut Ac
         record_world(cx, world, movers, actors_gpu, sky, cb, target, cam, actors, r[2] as f32 / r[3] as f32, (&mut *ui.0, coronas, rect), children, rt);
         // the glow over the main view (weapon included), before the window system draws over it
         if let Some(b) = bloom {
-            target.pause(cx, cb);
+            // (it reads the colour only: depth and stencil stay as they are, after the ray-traced passes too)
+            target.pause_drawing(cx, cb);
             let ran = b.run(cx, cb, target);
-            target.resume(cx, cb);
+            target.resume_drawing(cx, cb);
             unsafe {
                 cx.device.cmd_set_viewport(cb, 0, &[vk::Viewport { x: r[0] as f32, y: (r[1] + r[3]) as f32, width: r[2] as f32, height: -(r[3] as f32), min_depth: 0.0, max_depth: 1.0 }]);
                 cx.device.cmd_set_scissor(cb, 0, &[vk::Rect2D { offset: vk::Offset2D { x: r[0] as i32, y: r[1] as i32 }, extent: vk::Extent2D { width: r[2], height: r[3] } }]);

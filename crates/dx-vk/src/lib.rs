@@ -262,6 +262,14 @@ pub struct Context {
 /// lighting, staged texture pixels, ray tracing input) comes in this many sets, one per frame slot.
 pub const FRAMES_IN_FLIGHT: usize = 2;
 
+/// Error messages of the validation layer so far (all contexts of the process): tests check that a frame causes none.
+static VALIDATION_ERRORS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many errors the validation layer has reported in this process (0 when it is not running).
+pub fn validation_errors() -> usize {
+    VALIDATION_ERRORS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 unsafe extern "system" fn debug_callback(
     severity: vk::DebugUtilsMessageSeverityFlagsEXT,
     _kind: vk::DebugUtilsMessageTypeFlagsEXT,
@@ -269,7 +277,11 @@ unsafe extern "system" fn debug_callback(
     _user: *mut std::ffi::c_void,
 ) -> vk::Bool32 {
     let msg = CStr::from_ptr((*data).p_message).to_string_lossy();
-    let level = if severity.contains(vk::DebugUtilsMessageSeverityFlagsEXT::ERROR) { "error" } else { "warning" };
+    let error = severity.contains(vk::DebugUtilsMessageSeverityFlagsEXT::ERROR);
+    if error {
+        VALIDATION_ERRORS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+    let level = if error { "error" } else { "warning" };
     eprintln!("[vulkan {level}] {msg}");
     vk::FALSE
 }
@@ -330,6 +342,11 @@ impl Context {
 
     /// `validation`: enable the Khronos validation layer if it is installed (messages go to stderr).
     /// `instance_extensions`: extra extensions, e.g. the ones SDL needs for a window surface.
+    /// Whether the validation layer runs for this context (asked for and installed).
+    pub fn validating(&self) -> bool {
+        self.debug.is_some()
+    }
+
     pub fn new(validation: bool, instance_extensions: &[*const c_char]) -> Result<Context> {
         unsafe {
             let entry = ash::Entry::load()?;
@@ -915,8 +932,26 @@ impl Offscreen {
         }
     }
 
+    /// Stops the scene's rendering for a pass that reads its colour only (the bloom: `Bloom::run` makes the colour
+    /// readable and an attachment again itself). Depth and stencil stay attachments: unlike `pause`, nothing changes
+    /// their layout, so a frame may stop like this after a `pause`/`resume` (the ray-traced passes) as well, whose
+    /// multisampled depth's resolved copy stays read-only. Go on with `resume_drawing`.
+    pub fn pause_drawing(&self, cx: &Context, cb: vk::CommandBuffer) {
+        unsafe { cx.device.cmd_end_rendering(cb) };
+    }
+
     /// Goes on with the scene after `pause`: the picture is kept, depth and stencil start cleared.
     pub fn resume(&self, cx: &Context, cb: vk::CommandBuffer) {
+        self.resume_after(cx, cb, true);
+    }
+
+    /// Goes on with the scene after `pause_drawing`: as `resume`, the depth never having left its attachment layout.
+    pub fn resume_drawing(&self, cx: &Context, cb: vk::CommandBuffer) {
+        self.resume_after(cx, cb, false);
+    }
+
+    /// `depth_read`: the scene stopped with `pause` (its depth made readable), else with `pause_drawing`.
+    fn resume_after(&self, cx: &Context, cb: vk::CommandBuffer, depth_read: bool) {
         let range = vk::ImageSubresourceRange::default().aspect_mask(DEPTH_ASPECTS).level_count(1).layer_count(1);
         let crange = vk::ImageSubresourceRange::default().aspect_mask(vk::ImageAspectFlags::COLOR).level_count(1).layer_count(1);
         let color_dep = |image| {
@@ -932,7 +967,8 @@ impl Offscreen {
         };
         // (a resolved copy of the depth stays readable: it is not an attachment again this frame)
         let mut barriers = vec![color_dep(self.color)];
-        if self.depth_resolve.is_none() {
+        let depth_back = depth_read && self.depth_resolve.is_none();
+        if depth_back {
             barriers.push(vk::ImageMemoryBarrier2::default()
                 .image(self.depth_read_image())
                 .old_layout(vk::ImageLayout::DEPTH_STENCIL_READ_ONLY_OPTIMAL)
@@ -946,8 +982,9 @@ impl Offscreen {
         if let Some((img, _, _)) = self.msaa {
             barriers.push(color_dep(img));
         }
-        if self.depth_resolve.is_some() {
-            // the multisampled depth itself stayed an attachment
+        if !depth_back {
+            // the depth stayed an attachment (multisampled with a resolved copy, or the scene stopped for its colour
+            // only): the next part's clear waits for the last part's depth writes
             barriers.push(
                 vk::ImageMemoryBarrier2::default()
                     .image(self.depth)
