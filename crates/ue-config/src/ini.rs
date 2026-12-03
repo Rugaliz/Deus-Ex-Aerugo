@@ -50,6 +50,14 @@ impl Ini {
         ini
     }
 
+    /// Appends `other`'s sections and entries after this one's: a key it repeats wins (`get` takes the last).
+    pub fn merge(&mut self, other: Ini) {
+        for s in other.sections {
+            let i = self.section_index_or_add(&s.name);
+            self.sections[i].entries.extend(s.entries);
+        }
+    }
+
     fn section_index(&self, name: &str) -> Option<usize> {
         self.sections.iter().position(|s| s.name.eq_ignore_ascii_case(name))
     }

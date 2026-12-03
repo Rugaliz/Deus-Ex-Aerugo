@@ -28,6 +28,6 @@ defaultproperties
 	enumText(0)="Original"
 	enumText(1)="Wider"
 	defaultValue=0
-	HelpText="Original spreads the field of view across the whole screen, as the original game. Wider keeps a 4:3 screen's view and shows more at the sides on wide screens."
+	HelpText="Original spreads the view over the whole screen, as the game did. Wider keeps a 4:3 view and shows more at the sides."
 	actionText="Wide Screen |&View"
 }

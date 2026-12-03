@@ -29,6 +29,6 @@ defaultproperties
 	defaultValue=1
 	defaultInfoWidth=98
 	defaultInfoPosX=270
-	HelpText="Off: lowest latency, may tear. On: no tearing, capped at the refresh rate (use with FreeSync/G-Sync and an Auto frame limit). Adaptive: on, tears when slower. Fast: no tearing, not capped."
+	HelpText="Off: least delay, may tear. On: no tearing, capped at the refresh rate. Adaptive: tears only when slower. Fast: no tearing, uncapped."
 	actionText="|&Vertical Sync"
 }

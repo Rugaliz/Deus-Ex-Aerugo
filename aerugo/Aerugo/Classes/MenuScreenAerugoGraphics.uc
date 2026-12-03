@@ -19,4 +19,5 @@ defaultproperties
 	choices(11)=None
 	choices(12)=None
 	Title="Advanced Graphics"
+	helpPosY=374
 }

@@ -6,7 +6,12 @@
 //! - packages (`.u`, `.utx`, `.uax`, `.umx`, `.dx`, ...): replace the game's package of the same name, or add one
 //!   (an added script package contributes its classes; an added map can be travelled to);
 //! - ini files (`DeusEx.ini`, `User.ini`, ...): their keys go over the game's (the player's own settings still win);
-//! - localised text (`<Package>.int`);
+//! - localised text: `<Package>.int`, or `<Package>.<lang>` for the language set as `[Engine.Engine] Language`
+//!   (every mod's file goes over the game's key by key, so a partial translation falls back to the game's text);
+//!   besides the class texts the game localises, a section named after any object of the package (a conversation's
+//!   line `[ConSpeech2805]`, a map's actor) gives that object's string properties (`ue_registry::apply_object_text`);
+//! - replacement texts of `ExtString` objects (books, datacubes, emails): `Text/<Package>/<Name>.txt`, or
+//!   `<Name>.<lang>.txt` for one language;
 //! - replacement textures: `Textures/<Package>/<Group>/<Name>.png` (or `<Package>.<Group>.<Name>.png`), at any
 //!   size; the texture keeps its original size for the game, only the picture changes;
 //! - replacement mesh geometry: `Meshes/<Package>/<Name>.aemesh` (or `<Package>.<Name>.aemesh`), written by the mod
@@ -71,8 +76,12 @@ pub struct Mods {
     pub packages: HashMap<String, ModPackage>,
     /// Ini files by lower-case name, every mod's in order.
     pub inis: HashMap<String, Vec<Source>>,
-    /// Localised text files (`.int`) by lower-case package name; the last mod wins.
-    pub ints: HashMap<String, Source>,
+    /// Every file by lower-case file name (`deusex.int`, `deusex.est`), every mod's in order: the localised text files
+    /// are looked up here (`ue_config::Config::localized`).
+    pub files: HashMap<String, Vec<Source>>,
+    /// Replacement texts of `ExtString` objects by lower-case key (`package.name`, or `package.name.lang`); the last
+    /// mod wins.
+    pub texts: HashMap<String, Source>,
     /// Replacement pictures by lower-case object path (`package.group.name`); the last mod wins.
     pub textures: HashMap<String, Source>,
     /// Replacement mesh geometry (`.aemesh`) by lower-case object path (`package.name`); the last mod wins.
@@ -110,6 +119,22 @@ pub fn texture(path: &str) -> Option<Source> {
         return None;
     }
     m.textures.get(&path.to_ascii_lowercase()).cloned()
+}
+
+/// Every mod's file called `name` (any case), in the order the mods apply.
+pub fn files(name: &str) -> Vec<Source> {
+    current().files.get(&name.to_ascii_lowercase()).cloned().unwrap_or_default()
+}
+
+/// The replacement text of the `ExtString` object `Package.Name` (any case) for language `lang` (`Name.<lang>.txt`),
+/// else for any language (`Name.txt`), if a mod provides one.
+pub fn text(path: &str, lang: &str) -> Option<Source> {
+    let m = current();
+    if m.texts.is_empty() {
+        return None;
+    }
+    let key = path.to_ascii_lowercase();
+    m.texts.get(&format!("{key}.{}", lang.to_ascii_lowercase())).or_else(|| m.texts.get(&key)).cloned()
 }
 
 /// The replacement geometry of the mesh `Package.Name` (any case), if a mod provides one.
@@ -180,14 +205,17 @@ fn zip_entries(path: &Path) -> zip::result::ZipResult<Vec<(String, Source)>> {
 /// Files a mod provides, by their path inside the mod.
 fn add(out: &mut Mods, mod_name: &str, rel: &str, source: Source) {
     let file = rel.rsplit('/').next().unwrap_or(rel);
+    out.files.entry(file.to_ascii_lowercase()).or_default().push(source.clone());
     let Some((stem, ext)) = file.rsplit_once('.') else { return };
     let (stem_l, ext_l) = (stem.to_ascii_lowercase(), ext.to_ascii_lowercase());
     if PACKAGE_EXTENSIONS.contains(&ext_l.as_str()) {
         out.packages.insert(stem_l, ModPackage { ext: ext_l, source, from: mod_name.to_string() });
     } else if ext_l == "ini" {
         out.inis.entry(stem_l).or_default().push(source);
-    } else if ext_l == "int" {
-        out.ints.insert(stem_l, source);
+    } else if ext_l == "txt" {
+        if let Some(key) = object_key(rel, "text") {
+            out.texts.insert(key, source);
+        }
     } else if ext_l == "png" {
         if let Some(key) = object_key(rel, "textures") {
             out.textures.insert(key, source);
@@ -224,6 +252,8 @@ mod tests {
         assert_eq!(t("CoreTexMetal.Metal.Floor.png").as_deref(), Some("coretexmetal.metal.floor"));
         assert_eq!(t("readme.png"), None);
         assert_eq!(object_key("Meshes/DeusExItems/GEPGun.aemesh", "meshes").as_deref(), Some("deusexitems.gepgun"));
+        assert_eq!(object_key("Text/DeusExText/01_Email11.txt", "text").as_deref(), Some("deusextext.01_email11"));
+        assert_eq!(object_key("Pack/Text/DeusExText/01_Email11.pt.txt", "text").as_deref(), Some("deusextext.01_email11.pt"));
     }
 
     #[test]
@@ -231,7 +261,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("aerugo-mods-test-{}", std::process::id()));
         let mods = dir.join("Mods");
         let _ = std::fs::remove_dir_all(&dir);
-        for (m, f) in [("A", "Textures/Foo.utx"), ("B", "Foo.utx"), ("_C", "Foo.utx"), ("B", "System/DeusEx.ini"), ("A", "Meshes/Pkg/Gun.aemesh"), ("B", "Meshes/Pkg/Gun.aemesh")] {
+        for (m, f) in [("A", "Textures/Foo.utx"), ("B", "Foo.utx"), ("_C", "Foo.utx"), ("B", "System/DeusEx.ini"), ("A", "Meshes/Pkg/Gun.aemesh"), ("B", "Meshes/Pkg/Gun.aemesh"), ("A", "System/DeusEx.int"), ("B", "DeusEx.int"), ("_C", "DeusEx.int"), ("A", "Text/Pkg/Note.txt"), ("B", "Text/Pkg/Note.pt.txt")] {
             let p = mods.join(m).join(f);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(&p, m).unwrap();
@@ -251,6 +281,10 @@ mod tests {
         assert_eq!(m.inis["deusex"].len(), 1);
         assert_eq!(m.textures["pkg.grp.tex"].read().unwrap(), b"png");
         assert_eq!(m.meshes["pkg.gun"].read().unwrap(), b"B");
+        // localised text: every mod's file, in order (a switched-off mod's not)
+        assert_eq!(m.files["deusex.int"].iter().map(|s| s.read().unwrap()).collect::<Vec<_>>(), [b"A".to_vec(), b"B".to_vec()]);
+        assert_eq!(m.texts["pkg.note"].read().unwrap(), b"A");
+        assert_eq!(m.texts["pkg.note.pt"].read().unwrap(), b"B");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

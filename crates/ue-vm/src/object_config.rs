@@ -67,6 +67,13 @@ impl Vm {
         let m = self.default_copy(class).map_err(|e| e.to_string())?;
         let mut inst = Instance { class, data: m.data, strings: m.strings };
         let warnings = self.reg.apply_object_tags(&mut inst, class, pi, export).map_err(|e| e.to_string())?;
+        // a language pack's text for this object (`[ObjectName]` in `<Package>.int` / `.<lang>`)
+        let package = self.reg.packages[pi].name.clone();
+        let object = {
+            let pkg = &self.reg.packages[pi].pkg;
+            pkg.exports.get(export).map(|e| pkg.name(e.object_name).to_string()).unwrap_or_default()
+        };
+        self.reg.apply_object_text(&mut inst, class, &package, &object);
         Ok((inst, warnings))
     }
 

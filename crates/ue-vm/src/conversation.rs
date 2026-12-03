@@ -11,6 +11,11 @@ type Res<T> = Result<T, VmError>;
 impl Vm {
     /// The object at `path` (`Package.Name`) of a data package, with everything it refers to inside the same package whose
     /// class is a `ConObject`, as VM instances. 0 when the object does not exist.
+    /// The package path (`DeusExConText.ConSpeech2805`) of a conversation object `load_con_object` made.
+    pub fn con_object_path(&self, r: u32) -> Option<&str> {
+        self.con_paths.get(&r).map(String::as_str)
+    }
+
     pub fn load_con_object(&mut self, path: &str) -> u32 {
         if let Some(&r) = self.con_objects.get(path) {
             return r;

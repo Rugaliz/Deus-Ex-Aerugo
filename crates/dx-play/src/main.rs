@@ -334,6 +334,18 @@ fn main() {
             Err(e) => fatal(&format!("error: {e}"), 1),
         }
     }
+    // `--export-text <folder>`: every text of the game as templates for a language pack (docs/MODDING.md)
+    if let Some(out) = value("--export-text") {
+        match dx_play::language::export_text(Path::new(game), Path::new(&out)) {
+            Ok(n) => {
+                return println!(
+                    "language pack templates written to {out}: {} text files (System/*.int), {} conversation lines in {} conversations (System/DeusExConText.int), {} books/datacubes/emails (Text/), {} fonts (fonts.txt)",
+                    n.int_files, n.lines, n.conversations, n.texts, n.fonts
+                )
+            }
+            Err(e) => fatal(&format!("error: {e}"), 1),
+        }
+    }
     let mut session = match Session::open(Path::new(game), map) {
         Ok(s) => s,
         Err(e) => fatal(&format!("error: {e}"), 1),

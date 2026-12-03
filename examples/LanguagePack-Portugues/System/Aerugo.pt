@@ -1,0 +1,108 @@
+﻿; Exemplo de pacote de língua: os menus do próprio Aerugo em português (Portugal). Licença MIT, como o Aerugo.
+; Feito a partir do modelo que `deus_ex_aerugo --export-text` escreve (System/Aerugo.int), com o nome trocado para
+; Aerugo.pt. Os textos do jogo ficam em inglês: este exemplo só traduz o que é do Aerugo.
+
+[MenuScreenAerugoGraphics]
+Title="Gráficos Avançados"
+
+[MenuChoice_AerugoGraphics]
+HelpText="Filtragem de texturas, antisserrilhado, precisão da cor, iluminação e ray tracing."
+actionText="|&Gráficos Avançados..."
+
+[MenuChoice_AerugoAntiAliasing]
+HelpText="Suaviza as arestas serrilhadas da geometria e das grades e vedações. Mais alto é mais suave e mais lento."
+actionText="|&Antisserrilhado"
+enumText[0]="Desligado"
+
+[MenuChoice_AerugoTextureFilter]
+HelpText="Como as texturas são suavizadas ao longe e em ângulo. Original: como em 2000. 2x a 16x: filtragem anisotrópica, mais nítida a 16x."
+actionText="|&Filtragem de Texturas"
+enumText[0]="Original"
+enumText[1]="Trilinear"
+
+[MenuChoice_AerugoColorDepth]
+HelpText="Moderna: 10 bits por canal para a imagem e a luz, sem bandas nem degraus de cor no escuro. Original: como o jogo desenhava."
+actionText="Precisão da |&Cor"
+enumText[0]="Original"
+enumText[1]="Moderna"
+
+[MenuChoice_AerugoLightmaps]
+HelpText="Suave: contornos de sombra mais macios e redondos nas paredes e no chão. Original: como o jogo os desenhava."
+actionText="Filtragem de |&Lightmaps"
+enumText[0]="Original"
+enumText[1]="Suave"
+
+[MenuChoice_AerugoBloom]
+HelpText="Um brilho suave à volta das lâmpadas, das faixas de luz e de outras partes claras da imagem. Desligado desenha como o jogo original."
+actionText="|&Bloom"
+enumText[0]="Desligado"
+enumText[1]="Subtil"
+
+[MenuChoice_AerugoWideView]
+HelpText="Original espalha a vista por todo o ecrã, como o jogo. Mais Largo mantém a vista de um ecrã 4:3 e mostra mais dos lados."
+actionText="|&Vista Panorâmica"
+enumText[0]="Original"
+enumText[1]="Mais Largo"
+
+[MenuChoice_AerugoMaxDecals]
+HelpText="Quantas manchas de sangue, buracos de bala e queimaduras recentes ficam fora de vista. Original: desaparecem após uns 20 segundos."
+actionText="|&Marcas Guardadas"
+enumText[0]="Original"
+
+[MenuChoice_AerugoMeshLighting]
+HelpText="Por Píxel: a luz cai suavemente sobre personagens e objetos. Por Vértice: como o original os iluminava."
+actionText="Iluminação dos |&Modelos"
+enumText[0]="Por Vértice"
+enumText[1]="Por Píxel"
+
+[MenuChoice_AerugoRTAO]
+HelpText="Sombras de contacto suaves onde paredes, chão e objetos se encontram. Precisa de uma placa gráfica com ray tracing."
+actionText="|&Oclusão Ambiente"
+enumText[0]="Desligada"
+enumText[1]="Ligada"
+
+[MenuChoice_AerugoRTShadows]
+HelpText="Personagens, objetos e portas fazem sombra com as luzes do mapa, no mundo e entre si. Precisa de placa gráfica com ray tracing."
+actionText="|&Sombras por Ray Tracing"
+enumText[0]="Desligadas"
+enumText[1]="Ligadas"
+
+[MenuChoice_AerugoOutputRate]
+HelpText="Automática usa a frequência de saída do sistema (48000Hz quando não a consegue ler, nunca abaixo de 44100Hz)."
+actionText="|&Frequência de Saída"
+enumText[0]="Automática"
+
+[MenuChoice_AerugoMouseSpeed]
+HelpText="Velocidade de rotação: a distância que o rato percorre numa volta completa (indique os DPI do rato nas Definições de Ecrã)."
+
+[MenuChoice_AerugoMouseDPI]
+HelpText="Os DPI do seu rato (ver o software dele). O movimento é ajustado para a sensibilidade ser igual com qualquer rato."
+actionText="|&DPI do Rato"
+
+[MenuChoice_AerugoLoudness]
+HelpText="Uniforme impede que muitos sons a tocar ao mesmo tempo fiquem demasiado altos. Original mistura-os como o jogo original."
+actionText="|&Volume Uniforme"
+enumText[0]="Original"
+enumText[1]="Uniforme"
+
+[MenuChoice_AerugoVSync]
+HelpText="Desligada: menos atraso, pode rasgar. Ligada: sem rasgos, limitada ao ecrã. Adaptativa: rasga quando mais lenta. Rápida: sem rasgos, sem limite."
+actionText="|&Sincronização Vertical"
+enumText[0]="Desligada"
+enumText[1]="Ligada"
+enumText[2]="Adaptativa"
+enumText[3]="Rápida"
+
+[MenuChoice_AerugoHUDScale]
+HelpText="O tamanho do HUD: 100% é o tamanho que o jogo escolhe para o seu ecrã. Mova o cursor durante um jogo para ver o HUD mudar."
+actionText="Tamanho do |&HUD"
+
+[MenuChoice_AerugoFrameLimit]
+HelpText="Limita a taxa de fotogramas. Automático: a frequência do ecrã."
+actionText="|&Limite de Fotogramas"
+enumText[0]="Desligado"
+enumText[1]="Automático"
+
+[MenuChoice_AerugoFOV]
+HelpText="A largura da vista, em graus de um lado ao outro do ecrã (com a Vista Panorâmica ligada: de uma imagem 4:3). 75 é o do original."
+actionText="Campo de |&Visão"

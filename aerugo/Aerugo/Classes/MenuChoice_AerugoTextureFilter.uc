@@ -31,6 +31,6 @@ defaultproperties
 	defaultValue=5
 	defaultInfoWidth=98
 	defaultInfoPosX=270
-	HelpText="How textures are smoothed at a distance and at an angle. Original: as the game drew them in 2000. 2x to 16x: trilinear with anisotropic filtering, sharpest at 16x."
+	HelpText="How textures are smoothed far away and at an angle. Original: as in 2000. 2x to 16x: anisotropic filtering, sharpest at 16x."
 	actionText="Texture |&Filtering"
 }

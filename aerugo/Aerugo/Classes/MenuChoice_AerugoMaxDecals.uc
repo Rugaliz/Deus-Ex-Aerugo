@@ -47,5 +47,5 @@ defaultproperties
 	defaultInfoWidth=98
 	defaultInfoPosX=270
 	HelpText="How many of the newest blood stains, bullet holes and scorch marks stay when out of sight. Original: they fade after about 20 seconds unseen."
-	actionText="&Kept Decals"
+	actionText="|&Kept Decals"
 }

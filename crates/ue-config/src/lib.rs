@@ -56,12 +56,28 @@ struct Stack {
     user_name: String,
 }
 
+/// A package's localised text with its sections indexed by lower-case name (a translated conversation package has
+/// thousands, looked up for every object loaded).
+#[derive(Debug)]
+struct LocText {
+    ini: Ini,
+    index: HashMap<String, usize>,
+}
+
+impl LocText {
+    fn section(&self, name: &str) -> Option<&ini::Section> {
+        self.index.get(&name.to_ascii_lowercase()).map(|&i| &self.ini.sections[i])
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct Config {
     system_dir: PathBuf,
     user_dir: Option<PathBuf>,
     stacks: HashMap<String, Stack>,
-    loc: HashMap<String, Option<Ini>>,
+    loc: HashMap<String, Option<LocText>>,
+    /// `[Engine.Engine] Language` (lower case; "int" when unset), read once.
+    language: Option<String>,
 }
 
 /// File names (without extension) of the layers of a logical file, lowest first, and the name of the user layer.
@@ -87,7 +103,7 @@ fn read_ini(path: &Path) -> Ini {
 impl Config {
     /// `system_dir` is the game's `System` folder (never written); `user_dir` the per-user directory for the port's own files.
     pub fn new(system_dir: &Path, user_dir: Option<&Path>) -> Config {
-        Config { system_dir: system_dir.to_path_buf(), user_dir: user_dir.map(Path::to_path_buf), stacks: HashMap::new(), loc: HashMap::new() }
+        Config { system_dir: system_dir.to_path_buf(), user_dir: user_dir.map(Path::to_path_buf), stacks: HashMap::new(), loc: HashMap::new(), language: None }
     }
 
     /// Reads the stack of a logical file now (idempotent). Call before reading; lookups of files never loaded find nothing.
@@ -183,22 +199,71 @@ impl Config {
         Ok(())
     }
 
-    /// Localised text: `[section]` `key` of `<package>.int` in the game's `System` folder.
-    pub fn localized(&mut self, package: &str, section: &str, key: &str) -> Option<String> {
-        let ini = self
-            .loc
-            .entry(package.to_ascii_lowercase())
-            .or_insert_with(|| {
-                if let Some(src) = ue_package::mods::current().ints.get(&package.to_ascii_lowercase()) {
-                    return src.read().ok().map(|b| Ini::parse(&decode(&b)));
+    /// The language of the localised text: `[Engine.Engine] Language` of the system configuration (the game's
+    /// `DeusEx.ini`, a mod's, the player's), lower case; "int" (the game's English) when unset or not a plain word.
+    pub fn language(&mut self) -> String {
+        if let Some(l) = &self.language {
+            return l.clone();
+        }
+        self.load("System");
+        let l = self.value("System", "Engine.Engine", "Language").map(|v| unquote(&v).to_ascii_lowercase()).filter(|v| !v.is_empty() && v.len() <= 16 && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')).unwrap_or_else(|| "int".into());
+        self.language = Some(l.clone());
+        l
+    }
+
+    /// The localised text of a package, as one ini: layered key by key, later winning: the game's `<package>.int`, every
+    /// mod's in order, then the same for `<package>.<language>` when a language is set (so a missing key falls back
+    /// to the game's English). `None` when no layer exists.
+    fn loc_ini(&mut self, package: &str) -> Option<&LocText> {
+        let key = package.to_ascii_lowercase();
+        if !self.loc.contains_key(&key) {
+            let lang = self.language();
+            let exts: Vec<&str> = if lang == "int" { vec!["int"] } else { vec!["int", lang.as_str()] };
+            let listing: Vec<PathBuf> = std::fs::read_dir(&self.system_dir).map(|rd| rd.flatten().map(|e| e.path()).collect()).unwrap_or_default();
+            let mut merged: Option<Ini> = None;
+            for ext in exts {
+                let mut layers = Vec::new();
+                let game = listing.iter().find(|p| {
+                    p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) && p.file_stem().is_some_and(|s| s.to_string_lossy().eq_ignore_ascii_case(package))
+                });
+                if let Some(p) = game {
+                    layers.push(read_ini(p));
                 }
-                let p = std::fs::read_dir(&self.system_dir).ok()?.flatten().map(|e| e.path()).find(|p| {
-                    p.extension().map(|e| e.eq_ignore_ascii_case("int")).unwrap_or(false) && p.file_stem().map(|s| s.to_string_lossy().eq_ignore_ascii_case(package)).unwrap_or(false)
-                })?;
-                Some(read_ini(&p))
-            })
-            .as_ref()?;
-        ini.get(section, key).map(str::to_string)
+                for src in ue_package::mods::files(&format!("{package}.{ext}")) {
+                    if let Ok(b) = src.read() {
+                        layers.push(Ini::parse(&decode(&b)));
+                    }
+                }
+                for l in layers {
+                    merged.get_or_insert_with(Ini::default).merge(l);
+                }
+            }
+            let text = merged.map(|ini| {
+                let index = ini.sections.iter().enumerate().map(|(i, s)| (s.name.to_ascii_lowercase(), i)).collect();
+                LocText { ini, index }
+            });
+            self.loc.insert(key.clone(), text);
+        }
+        self.loc.get(&key)?.as_ref()
+    }
+
+    /// Localised text: `[section]` `key` of the package's localised text (`loc_ini`).
+    pub fn localized(&mut self, package: &str, section: &str, key: &str) -> Option<String> {
+        let s = self.loc_ini(package)?.section(section)?;
+        s.entries.iter().rev().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.clone())
+    }
+
+    /// Every key of `[section]` of the package's localised text with its value (the last of a repeated key).
+    pub fn localized_section(&mut self, package: &str, section: &str) -> Vec<(String, String)> {
+        let Some(s) = self.loc_ini(package).and_then(|i| i.section(section)) else { return Vec::new() };
+        let mut out: Vec<(String, String)> = Vec::new();
+        for (k, v) in &s.entries {
+            match out.iter_mut().find(|(o, _)| o.eq_ignore_ascii_case(k)) {
+                Some(e) => e.1 = v.clone(),
+                None => out.push((k.clone(), v.clone())),
+            }
+        }
+        out
     }
 }
 
@@ -240,6 +305,25 @@ mod tests {
         let mut c = Config::new(&sys, None);
         assert_eq!(c.localized("thing", "cls", "Msg").map(|v| unquote(&v)).as_deref(), Some("Hello %s"));
         assert_eq!(c.localized("Nope", "Cls", "Msg"), None);
+    }
+
+    #[test]
+    fn a_language_falls_back_to_the_games_english_key_by_key() {
+        let sys = temp("lang");
+        std::fs::write(sys.join("DeusEx.ini"), "[Engine.Engine]\nLanguage=PT\n").unwrap();
+        std::fs::write(sys.join("Thing.int"), "[Cls]\nA=one\nB=two\n[Other]\nC=three\n").unwrap();
+        // UTF-8 with a byte order mark, as a modder's editor writes it
+        std::fs::write(sys.join("Thing.pt"), "\u{feff}[Cls]\nB=dois \u{e7}\n").unwrap();
+        let mut c = Config::new(&sys, None);
+        assert_eq!(c.language(), "pt");
+        assert_eq!(c.localized("Thing", "Cls", "A").as_deref(), Some("one"), "not translated: the English");
+        assert_eq!(c.localized("Thing", "Cls", "B").as_deref(), Some("dois \u{e7}"));
+        assert_eq!(c.localized_section("Thing", "cls"), [("A".to_string(), "one".to_string()), ("B".to_string(), "dois \u{e7}".to_string())]);
+        // no Language: the English only
+        std::fs::write(sys.join("DeusEx.ini"), "[Engine.Engine]\nGameRenderDevice=x\n").unwrap();
+        let mut c = Config::new(&sys, None);
+        assert_eq!(c.language(), "int");
+        assert_eq!(c.localized("Thing", "Cls", "B").as_deref(), Some("two"));
     }
 }
 

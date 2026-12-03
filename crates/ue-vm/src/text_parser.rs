@@ -306,6 +306,13 @@ impl TextParser {
 impl Vm {
     /// The text of `ExtString` `Package.Name` from the game's packages (loaded on demand), if it exists.
     pub fn ext_string_text(&mut self, path: &str) -> Option<String> {
+        // a language pack's text (`Text/<Package>/<Name>.<lang>.txt` or `<Name>.txt` in a mod), same tags as the game's
+        let lang = self.reg.config.as_mut().map(|c| c.language()).unwrap_or_else(|| "int".into());
+        if let Some(src) = ue_package::mods::text(path, &lang) {
+            if let Ok(bytes) = src.read() {
+                return Some(ue_config::decode(&bytes));
+            }
+        }
         self.reg.ensure_package_for_path(path);
         let (pi, ei) = self.reg.export_by_path(path)?;
         let pkg = &self.reg.packages[pi].pkg;

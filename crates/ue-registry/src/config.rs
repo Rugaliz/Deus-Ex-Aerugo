@@ -125,6 +125,29 @@ impl Registry {
         }
     }
 
+    /// Aerugo's object text (language packs, `docs/MODDING.md`): the section named after an object of a package in the
+    /// package's localised text (`[ConSpeech2805]` in `DeusExConText.int`, an actor's name in `<Map>.int`) gives that
+    /// object's string properties, as `LoadLocalized` gives a class's: `Property=` or `Property[i]=`, the value quoted or
+    /// not, `\n` for a line break. Only string properties; other keys are ignored. Nothing when the package has no
+    /// localised text or no such section (the game ships none for its objects).
+    pub fn apply_object_text(&mut self, inst: &mut Instance, class: ClassId, package: &str, object: &str) {
+        let Some(cfg) = self.config.as_mut() else { return };
+        let entries = cfg.localized_section(package, object);
+        for (key, value) in entries {
+            let (base, index) = match key.split_once('[') {
+                Some((b, i)) => (b.trim(), i.trim_end_matches(']').trim().parse::<u32>().unwrap_or(u32::MAX)),
+                None => (key.trim(), 0),
+            };
+            let Some(p) = self.find_prop(class, base).cloned() else { continue };
+            if !matches!(p.kind, PropertyKind::Str | PropertyKind::String) || index >= p.dim.max(1) {
+                continue;
+            }
+            let text = ue_config::unquote(&value).replace("\\n", "\n");
+            let quoted = format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""));
+            let _ = self.import_text(inst, &p, p.offset + index * p.elem_size, &quoted);
+        }
+    }
+
     fn find_config_values(&mut self, c: ClassId) -> Vec<(PropDef, u32, String)> {
         self.find_values(c, CPF_CONFIG | CPF_LOCALIZED)
     }
