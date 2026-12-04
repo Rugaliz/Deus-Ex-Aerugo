@@ -247,9 +247,10 @@ impl Session {
                     }
                     let Some(place) = self.vm.decals.get(&d) else { continue };
                     let hit = place.surfs.iter().filter(|e| e.surf == nd.i_surf as usize).any(|e| {
-                        if e.nodes.is_empty() {
+                        // (a piece on a mover follows it: its nodes now, not those listed when it was put on)
+                        if e.nodes.is_empty() || e.mover != 0 {
                             let n = model.vectors.get(model.surfs[e.surf].v_normal as usize).copied().unwrap_or([0.0, 0.0, 1.0]);
-                            !ue_vm::decal::clip_to_node(&model, node, n, e.verts.to_vec()).is_empty()
+                            !ue_vm::decal::clip_to_node(&model, node, n, self.vm.decal_entry_verts(e).to_vec()).is_empty()
                         } else {
                             e.nodes.contains(&node)
                         }

@@ -402,7 +402,7 @@ impl Snapshot {
                     for _ in 0..r.u32()? {
                         nodes.push(r.u32()? as usize);
                     }
-                    entries.push(crate::decal::DecalSurf { surf, verts, nodes });
+                    entries.push(crate::decal::DecalSurf { surf, verts, nodes, mover: 0, mover_loc: [0.0; 3] });
                 }
                 s.decal_surfs.push(entries);
             }

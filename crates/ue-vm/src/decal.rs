@@ -14,6 +14,10 @@ pub struct DecalSurf {
     pub surf: usize,
     pub verts: [Vec3; 4],
     pub nodes: Vec<usize>,
+    /// The mover whose surface this is (0: a level surface) and where it stood when the decal was put on it: the
+    /// piece is drawn moved by as much as the mover has moved since (`FDecal`'s mover location).
+    pub mover: u32,
+    pub mover_loc: Vec3,
 }
 
 /// Where an attached decal lies: the point it hit, the hit surface's normal, and its surface entries (the first is
@@ -168,6 +172,30 @@ pub fn clip_to_node(m: &Model, node: usize, n: Vec3, mut poly: Vec<Vec3>) -> Vec
 }
 
 impl Vm {
+    /// The mover a surface of the level model belongs to (a moving-brush tracker's surface: from `dynamic_surfs_from`
+    /// on, its `Actor`), with its location now; `(0, _)` for a level surface or a mover that is gone.
+    fn surf_mover(&mut self, m: &Model, surf: usize) -> (u32, Vec3) {
+        if surf < self.dynamic_surfs_from {
+            return (0, [0.0; 3]);
+        }
+        let a = m.surfs.get(surf).map(|s| s.actor as u32).unwrap_or(0);
+        if a == 0 || !self.is_live(a) || !self.is_class(a, "Mover") {
+            return (0, [0.0; 3]);
+        }
+        let at = self.mover_placed.get(&a).copied().unwrap_or_else(|| self.location(a));
+        (a, at)
+    }
+
+    /// A decal entry's corners as drawn now: moved with its mover since the decal was put on it.
+    pub fn decal_entry_verts(&self, e: &DecalSurf) -> [Vec3; 4] {
+        if e.mover == 0 || !self.is_live(e.mover) {
+            return e.verts;
+        }
+        let Ok(crate::Value::Vector(now)) = self.get_prop(e.mover, "Location", 0) else { return e.verts };
+        let d = sub(now, e.mover_loc);
+        e.verts.map(|v| add(v, d))
+    }
+
     /// The node a world trace from `start` to `end` hits (`UModel::LineCheck` with no extent: `Hit.Item`), if any.
     fn model_hit_node(&mut self, start: Vec3, end: Vec3) -> Option<i32> {
         let level = self.level;
@@ -275,7 +303,14 @@ impl Vm {
         let (c0, c1) = (scale(safe_normal(c0), half), scale(safe_normal(c1), half));
         let verts = [add(hit, c0), add(hit, c1), add(hit, scale(c0, -1.0)), add(hit, scale(c1, -1.0))];
         let nodes = touched_nodes(m, self.world_model_gen, surf, &verts);
-        let mut entries = vec![DecalSurf { surf, verts, nodes }];
+        let (mover, mover_loc) = self.surf_mover(m, surf);
+        let mut entries = vec![DecalSurf { surf, verts, nodes, mover, mover_loc }];
+        // on a mover's surface the decal takes its owner as its base (`SetBase(Owner)`: a bullet hole spawned by the
+        // door it hit goes with the door, and `DeusExMover.BlowItUp` destroys it with it)
+        if mover != 0 {
+            let owner = self.u32_at(a, o.owner);
+            let _ = self.set_base(a, owner, true);
+        }
         // spread over neighbouring surfaces
         let nn = safe_normal(n);
         let off = scale(nn, -16.0);
@@ -323,7 +358,8 @@ impl Vm {
                     folded[k] = sub(b, scale(d, fp - fb));
                 }
                 let nodes = touched_nodes(m, self.world_model_gen, s2, &folded);
-                entries.push(DecalSurf { surf: s2, verts: folded, nodes });
+                let (mover, mover_loc) = self.surf_mover(m, s2);
+                entries.push(DecalSurf { surf: s2, verts: folded, nodes, mover, mover_loc });
             }
         }
         // each surface keeps its decals in order: a new one goes before the first of the same texture
@@ -386,22 +422,24 @@ impl Vm {
             }
             let n = surf_normal(m, e.surf);
             let lift = scale(safe_normal(n), 0.75);
-            let ua = safe_normal(sub(e.verts[1], e.verts[0]));
-            let va = safe_normal(sub(e.verts[3], e.verts[0]));
-            let nodes: Vec<usize> = if e.nodes.is_empty() {
+            let verts = self.decal_entry_verts(e);
+            let ua = safe_normal(sub(verts[1], verts[0]));
+            let va = safe_normal(sub(verts[3], verts[0]));
+            // (a mover's surface: its nodes now, the tracker remakes them in other slots when it moves)
+            let nodes: Vec<usize> = if e.nodes.is_empty() || e.mover != 0 {
                 (0..m.nodes.len()).filter(|&i| m.nodes[i].i_surf == e.surf as i32 && m.nodes[i].num_vertices != 0).collect()
             } else {
                 e.nodes.iter().copied().filter(|&i| m.nodes.get(i).map(|nd| nd.i_surf == e.surf as i32 && nd.num_vertices != 0).unwrap_or(false)).collect()
             };
             for node in nodes {
-                let poly = clip_to_node(m, node, n, e.verts.to_vec());
+                let poly = clip_to_node(m, node, n, verts.to_vec());
                 if poly.len() < 3 {
                     continue;
                 }
                 out.push(
                     poly.into_iter()
                         .map(|p| {
-                            let r = sub(p, e.verts[0]);
+                            let r = sub(p, verts[0]);
                             (add(p, lift), [dot(r, ua) / draw_scale, dot(r, va) / draw_scale])
                         })
                         .collect(),

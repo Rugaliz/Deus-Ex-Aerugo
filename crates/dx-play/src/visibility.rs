@@ -90,6 +90,9 @@ impl Session {
             let key = (key.0, key.1, rc.surfs.len());
             self.vm.world_model = Some(rc);
             self.vm.world_model_gen += 1;
+            if let Some(at) = tracker.placed_at(a) {
+                self.vm.mover_placed.insert(a, at);
+            }
             self.brush_tracker = Some((key, tracker, flags));
         }
     }
@@ -184,6 +187,8 @@ impl Session {
         let key = (key.0, key.1, rc.surfs.len());
         self.vm.world_model = Some(rc);
         self.vm.world_model_gen += 1;
+        self.vm.dynamic_surfs_from = tracker.first_dynamic_surf;
+        self.vm.mover_placed = tracker.placements().into_iter().collect();
         self.vm.sync_world_nodes();
         self.brush_tracker_synced = tracker.generation;
         self.brush_tracker = Some((key, tracker, flags));

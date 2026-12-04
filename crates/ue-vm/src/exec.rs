@@ -1265,6 +1265,12 @@ impl Vm {
             // When the bar is thinner than at 4:3 (an eighth of the height), the subtitles take the box the game uses
             // over the picture in first-person conversations (`ConWindow.ConfigurationChanged`), darkening the picture.
             ("DeusEx", "ConWindowActive.CalculateWindowSizes") => 14,
+            // A door blown up (`DeusExMover.BlowItUp`) destroys the decals based on it, but a decal is based on whoever
+            // spawned it (`AttachDecal`'s `SetBase(Owner)`): an explosion's scorch belongs to the grenade, so it stayed,
+            // and the pieces folded onto the frame and the wall around the door (the door's own piece goes away with
+            // the door) were left as a ring with nothing in the middle; with Aerugo's kept decals, for good. Every
+            // decal with a piece on the door goes with it.
+            ("DeusEx", "DeusExMover.BlowItUp") => 15,
             _ => 0,
         }
     }
@@ -1523,6 +1529,15 @@ impl Vm {
     }
 
     fn port_repair(&mut self, repair: u8, this: u32, args: &[Value]) {
+        if repair == 15 {
+            let on_door: Vec<u32> = self.decals.iter().filter(|(_, p)| p.surfs.iter().any(|e| e.mover == this)).map(|(&d, _)| d).collect();
+            for d in on_door {
+                if self.is_live(d) {
+                    let _ = self.call_by_name(d, "Destroy", vec![]);
+                }
+            }
+            return;
+        }
         if repair == 12 {
             self.repair_skill = 0;
             let skill = self.op(this, "selectedSkill");

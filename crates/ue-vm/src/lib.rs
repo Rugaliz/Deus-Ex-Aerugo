@@ -290,6 +290,12 @@ pub struct Vm {
     pub surf_decals: std::collections::HashMap<usize, Vec<u32>>,
     /// The level's BSP model (decals need its nodes, polygons and surfaces).
     pub world_model: Option<std::rc::Rc<ue_assets::model::Model>>,
+    /// The first surface of `world_model` the moving-brush tracker made (its movers' surfaces, `Actor` the mover);
+    /// `usize::MAX` without a tracker.
+    pub dynamic_surfs_from: usize,
+    /// Where the tracker last placed each mover's polygons (its location then): a decal put on them is placed
+    /// relative to that, the polygons lagging a frame behind a mover that just moved.
+    pub mover_placed: std::collections::HashMap<u32, [f32; 3]>,
     /// Bumped whenever `world_model` is replaced or changed (movers filtered in): indexes of it are remade.
     pub world_model_gen: u64,
     /// The map actors of the current level by reference -> object path in the map package (what a saved game uses to find them).
@@ -485,6 +491,8 @@ impl Vm {
             surf_decals: std::collections::HashMap::new(),
             world_model: None,
             world_model_gen: 0,
+            dynamic_surfs_from: usize::MAX,
+            mover_placed: std::collections::HashMap::new(),
             level_paths: HashMap::new(),
             class_unique: HashMap::new(),
             used_names: [HashSet::new(), HashSet::new()],

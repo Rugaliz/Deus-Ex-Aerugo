@@ -97,7 +97,8 @@ impl Tracker {
     pub fn new(model: &mut Model, movers: &[(Mover, Vec<Poly>)]) -> Tracker {
         let mut t = Tracker { first_dynamic_surf: model.surfs.len(), first_dynamic_node: model.nodes.len(), brushes: Vec::new(), owners: Vec::new(), free_points: Vec::new(), free_verts: Vec::new(), generation: 0 };
         for (m, polys) in movers {
-            // 1037b5c0: a fresh surface per polygon with new base, normal and texture vectors
+            // 1037b5c0: a fresh surface per polygon with new base, normal and texture vectors; its `Actor` is the mover
+            // (the caller's id), as the decal code reads it
             let mut surfs = Vec::new();
             for (k, p) in polys.iter().enumerate() {
                 let new_vec = |v: &mut Vec<Vec3>| {
@@ -112,7 +113,7 @@ impl Tracker {
                 if m.special_lit {
                     poly_flags |= 0x10_0000;
                 }
-                model.surfs.push(BspSurf { texture: p.texture, poly_flags, p_base, v_normal, v_texture_u, v_texture_v, i_light_map: p.i_brush_poly, i_brush_poly: k as i32, pan_u: p.pan_u, pan_v: p.pan_v, actor: 0 });
+                model.surfs.push(BspSurf { texture: p.texture, poly_flags, p_base, v_normal, v_texture_u, v_texture_v, i_light_map: p.i_brush_poly, i_brush_poly: k as i32, pan_u: p.pan_u, pan_v: p.pan_v, actor: m.id as i32 });
                 surfs.push(model.surfs.len() - 1);
             }
             t.brushes.push(Brush { id: m.id, surfs, nodes: Vec::new(), old: ([-1.0; 3], [123, 456, 789]) });
@@ -125,6 +126,16 @@ impl Tracker {
     }
 
     /// Whether mover `id` stands somewhere else than where it was last added (what `Update(Actor)` tests first).
+    /// Where mover `id`'s polygons were last placed (its location then), if it is tracked.
+    pub fn placed_at(&self, id: u32) -> Option<Vec3> {
+        self.brushes.iter().find(|b| b.id == id).map(|b| b.old.0)
+    }
+
+    /// Every tracked mover with where its polygons were last placed.
+    pub fn placements(&self) -> Vec<(u32, Vec3)> {
+        self.brushes.iter().map(|b| (b.id, b.old.0)).collect()
+    }
+
     pub fn moved(&self, id: u32, location: Vec3, rotation: [i32; 3]) -> bool {
         self.brushes.iter().find(|b| b.id == id).map(|b| b.old != (location, rotation)).unwrap_or(false)
     }
