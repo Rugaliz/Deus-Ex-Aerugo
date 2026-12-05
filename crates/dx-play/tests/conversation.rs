@@ -760,6 +760,12 @@ fn a_number_key_picks_a_conversation_choice() {
                     })
                     .collect();
                 eprintln!("{sec}s: choices {texts:?}");
+                // each button shows the key that picks it: "1. " + the choice's text
+                for (i, t) in texts.iter().enumerate() {
+                    let b = match s.vm.get_prop(win, "conChoices", i as u32) { Ok(Value::Obj(b)) => b, _ => 0 };
+                    let label = text(s.vm.get_prop(b, "text", 0));
+                    assert_eq!(label, format!("{}. {t}", i + 1), "choice {i}'s label");
+                }
                 // wait for the letterbox to settle, as a player would
                 for _ in 0..30 {
                     s.step_bound(DT);

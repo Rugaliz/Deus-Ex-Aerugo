@@ -21,7 +21,7 @@ copy the new `System/Aerugo.u` here.
 | `OutputRate` | sound output in Hz; 0 the system's (48000 when unknown, never below 44100) | 0 |
 | `MouseDPI` | the mouse's counts per inch; movement is scaled to the 400 DPI the game was tuned for | 800 |
 | `Loudness` | 1 even: a compressor on the sound effects keeps many sounds at once (a room full of machines) from getting too loud; quiet scenes are as the original mixes them; 0 the original's mix | 1 |
-| `DialogueKeys` | in a conversation showing choices, the number keys `1`..`9` and `0` pick that choice; 0 as the original (mouse, arrow keys and Enter) | 1 |
+| `DialogueKeys` | in a conversation showing choices, the number keys `1`..`9` and `0` pick that choice, and each choice is labelled with its key ("1. " in place of the original's "~ "); 0 as the original (mouse, arrow keys and Enter, "~ " marks) | 1 |
 | `WideView` | the field of view on wide screens: 0 as the original (the angle spans the whole screen width), 1 wider (the angle is for a 4:3 picture and wider screens see more at the sides, "Hor+") | 0 |
 | `Bloom` | a soft glow around the brightest parts of the picture (lamps, light strips): 0 off, as the original; 1 subtle | 0 |
 | `HUDScale` | the size of the HUD in percent of the size the game picks for the screen (its whole UI multiplier), 50 to 100; the HUD stays anchored to the screen's edges. The Game Options slider shows the HUD over the paused game while it moves | 100 |

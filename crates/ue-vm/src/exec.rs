@@ -1271,6 +1271,10 @@ impl Vm {
             // the door) were left as a ring with nothing in the middle; with Aerugo's kept decals, for good. Every
             // decal with a piece on the door goes with it.
             ("DeusEx", "DeusExMover.BlowItUp") => 15,
+            // Not a defect: with Aerugo's dialogue keys on (`AerugoSettings.DialogueKeys`, see `ui_dialogue_key`), a
+            // choice shows the number key that picks it, "1. " .. "9. " and "0. " for the tenth, in place of the
+            // original's "~ " mark (repair 16, after the function).
+            ("DeusEx", "ConWindowActive.AddButton") => 16,
             _ => 0,
         }
     }
@@ -1424,8 +1428,33 @@ impl Vm {
         let _ = self.call_by_name(this, "ConfigureCameraWindow", vec![Value::Float(box_y)]);
     }
 
+    /// Repair 16: the choice button `ConWindowActive.AddButton` has just added (`conChoices[numChoices - 1]`) gets
+    /// the number key that picks it, "1. " .. "9. ", "0. " for the tenth, in place of its leading "~" mark (one space
+    /// after it for a choice, two for a skill choice). Only while the dialogue keys are on.
+    fn number_dialogue_choice(&mut self, this: u32) {
+        if self.default_value_of("AerugoSettings", "DialogueKeys", 0).and_then(|v| v.as_i32()) == Some(0) {
+            return;
+        }
+        let n = self.wi_pub(this, "numChoices");
+        if !(1..=10).contains(&n) {
+            return;
+        }
+        let button = match self.get_prop(this, "conChoices", (n - 1) as u32) {
+            Ok(Value::Obj(b)) if b != 0 => b,
+            _ => return,
+        };
+        let Ok(Value::Str(text)) = self.get_prop(button, "text", 0) else { return };
+        let Some(rest) = text.strip_prefix('~') else { return };
+        let label = format!("{}. {}", n % 10, rest.trim_start_matches(' '));
+        let _ = self.call_by_name(button, "SetText", vec![Value::Str(label)]);
+    }
+
     /// The part of a repair that runs after the repaired function (see `port_repair`).
     fn port_repair_after(&mut self, repair: u8, this: u32, args: &mut [Value], ret: &mut Value) {
+        if repair == 16 {
+            self.number_dialogue_choice(this);
+            return;
+        }
         if repair == 14 {
             self.cinematic_subtitles_over_picture(this);
             return;

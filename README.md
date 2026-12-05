@@ -30,7 +30,7 @@ gameplay are the original's, because Aerugo runs the game's own scripts and data
   setting, a HUD size slider (Game Options; the HUD shows over the paused game while you move it), and how many blood
   stains, bullet holes and scorch marks stay. Each option can be set back to the original
   look.
-- **Quicker conversations.** Pick a dialogue choice with the number keys `1` to `9`, as well as with the mouse.
+- **Quicker conversations.** Pick a dialogue choice with the number keys `1` to `9`, as well as with the mouse; each choice shows its number ("1. ").
 - **Play with a controller.** Any pad SDL knows works, in play and in every screen: the left stick moves the cursor in
   menus, the inventory and keypads (see *Playing with a controller* below).
 - **Precise mouse aiming.** Tell the game your mouse's DPI, and the sensitivity slider shows how far you move the
