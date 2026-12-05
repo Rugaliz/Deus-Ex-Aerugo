@@ -134,6 +134,40 @@ impl Session {
         Some(Self::list_order(self.vis_cache.as_ref().and_then(|(_, f)| f.first())?, 2))
     }
 
+    /// The visibility pass of the camera a window frame is drawn with (`w` x `h` scene), when that is not the camera of
+    /// the step's pass; `None` when it is (or there is no pass of this level). Port-only: the original draws every
+    /// frame from the camera its pass used, but the port draws between simulation steps, with the eye blended between
+    /// the last two steps and the mouse turn not yet simulated shown ahead (`render_camera`). The step's pass, made
+    /// for the step's camera, left out the surfaces and actors that come into view at the picture's edges from there
+    /// (most of the frames while moving, most visibly beside a wall: holes at the screen's side). The step's pass
+    /// stays what the game counts as rendered (`mark_rendered`); this one only says what the frame draws.
+    pub(crate) fn frame_walk(&mut self, cam: &Camera, w: i32, h: i32) -> Option<Vec<dx_vis::walk::FrameVis>> {
+        let (c, cw, ch) = self.vis_cam?;
+        if self.vis_cache.as_ref().map(|(m, _)| *m != self.map_pkg).unwrap_or(true) {
+            return None;
+        }
+        let same = cw == w && ch == h && c.pos == cam.pos && c.pitch == cam.pitch && c.yaw == cam.yaw && c.roll == cam.roll && c.fov == cam.fov;
+        if same {
+            return None;
+        }
+        Some(self.compute_visibility(cam, w, h).1)
+    }
+
+    /// The child views of a frame's own pass (`frame_walk`) keep the fog atlas of the step pass's frame with the same
+    /// index only when that frame is the same child (same parent, same mirror); the others get none for that frame.
+    pub(crate) fn match_child_fog(&self, frames: &[dx_vis::walk::FrameVis], children: &mut [dx_vk::renderer::ChildView]) {
+        let step = self.vis_frames();
+        for c in children {
+            let same = match (frames.get(c.frame), step.get(c.frame)) {
+                (Some(a), Some(b)) => a.parent == b.parent && a.frame.mirror == b.frame.mirror,
+                _ => false,
+            };
+            if !same {
+                c.frame = usize::MAX;
+            }
+        }
+    }
+
     /// Runs `f` with `frames` (another view's visibility pass) as the last pass, then puts the main view's back.
     pub(crate) fn with_walk<R>(&mut self, frames: Vec<dx_vis::walk::FrameVis>, f: impl FnOnce(&mut Self) -> R) -> (R, Vec<dx_vis::walk::FrameVis>) {
         let saved = self.vis_cache.replace((self.map_pkg, frames));
@@ -375,8 +409,14 @@ impl Session {
         let now = self.level_time();
         // the visibility pass works on the scene frame (`XRootWindow::PreRender`): nothing when the world is not drawn
         let (drawn, frames) = match self.scene_view(cam) {
-            Some((c, r)) => self.compute_visibility(&c, r[2], r[3]),
-            None => (Vec::new(), Vec::new()),
+            Some((c, r)) => {
+                self.vis_cam = Some((c, r[2], r[3]));
+                self.compute_visibility(&c, r[2], r[3])
+            }
+            None => {
+                self.vis_cam = None;
+                (Vec::new(), Vec::new())
+            }
         };
         lap("  visibility walk", &mut t);
         let zones = dx_vis::walk::zones_seen(&frames);

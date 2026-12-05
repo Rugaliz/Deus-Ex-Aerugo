@@ -283,14 +283,27 @@ impl Session {
         let r = rect.map(|r| [r[0] as i32, r[1] as i32, r[2] as i32, r[3] as i32]).unwrap_or([0, 0, w as i32, h as i32]);
         p.coronas = self.corona_quads(&cam, r);
         lap(self, "camera/coronas");
-        let actors = if self.draw_meshes && rect != Some([0; 4]) { self.actor_draws(&cam) } else { Vec::new() };
-        lap(self, "actor draws");
-        p.child_views = if self.draw_meshes { self.child_views(&cam) } else { None };
-        lap(self, "child views");
-        (p.details, p.details_blended) = if rect != Some([0; 4]) { self.detail_polys(&cam) } else { Default::default() };
-        lap(self, "detail polys");
-        let brushes = self.sync_movers(&mut p);
-        lap(self, "movers");
+        // between simulation steps the frame's camera is not the step pass's: the frame draws what its own pass sees
+        let own = if rect != Some([0; 4]) { self.frame_walk(&cam, r[2], r[3]) } else { None };
+        lap(self, "frame walk");
+        let lists = |s: &mut Self, p: &mut dx_vk::renderer::FramePacket| {
+            let actors = if s.draw_meshes && rect != Some([0; 4]) { s.actor_draws(&cam) } else { Vec::new() };
+            p.child_views = if s.draw_meshes { s.child_views(&cam) } else { None };
+            (p.details, p.details_blended) = if rect != Some([0; 4]) { s.detail_polys(&cam) } else { Default::default() };
+            let brushes = s.sync_movers(p);
+            (actors, brushes)
+        };
+        let (actors, brushes) = match own {
+            Some(frames) => {
+                let (out, frames) = self.with_walk(frames, |s| lists(s, &mut p));
+                if let Some(children) = p.child_views.as_mut() {
+                    self.match_child_fog(&frames, children);
+                }
+                out
+            }
+            None => lists(self, &mut p),
+        };
+        lap(self, "actors/child views/details/movers");
         p.plain_textures = !self.lit_view();
         let [rx, ry, rw, rh] = dx_vk::present::fit_rect((w, h), window_size);
         let (ww, wh) = (window_size.0.max(1) as f32, window_size.1.max(1) as f32);
@@ -304,6 +317,13 @@ impl Session {
         self.take_map_updates(&mut p);
         lap(self, "light/fog map updates");
         (cam, actors, p, brushes)
+    }
+
+    /// What a window frame of `size` drawn now shows of the level: its camera and the main view's level nodes
+    /// (`build_vk_packet` without a renderer; the packet's light and fog map updates are dropped). For tests.
+    pub fn frame_solid_nodes(&mut self, size: (u32, u32)) -> (Camera, Option<Vec<u32>>) {
+        let (cam, _, p, _) = self.build_vk_packet(size, size);
+        (cam, p.main_solid)
     }
 
     /// The lightmap and fog map rectangles redone since the last frame, into the packet.

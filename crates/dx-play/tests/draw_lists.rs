@@ -66,3 +66,66 @@ fn frame_lists_follow_the_walk() {
     println!("{blended} non-occluding pieces, {drawn_sprites} sprites in the main views");
     assert!(blended > 0 && drawn_sprites > 0);
 }
+
+/// Port-only (frames drawn between simulation steps): running along a wall at 144 frames a second, every frame draws
+/// the level surfaces the walk of its own camera finds (the eye blended between steps), not those of the step's
+/// camera, which left holes at the side of the picture next to the wall. The game's own pass (what counts as
+/// rendered) stays the step's.
+#[test]
+fn a_frame_between_steps_draws_what_its_own_camera_sees() {
+    let Some(g) = std::env::var_os("DEUSEX_DIR").map(PathBuf::from) else { return };
+    let mut s = Session::open(&g, "DX").unwrap();
+    s.exec("StartNewGame 01_NYC_UNATCOIsland");
+    for _ in 0..5 {
+        s.step_bound(1.0 / 60.0);
+    }
+    // run ahead until a wall stops the player (the first one from the start, ahead of the statue's dock)
+    let mut last = s.player_location();
+    let mut still = 0;
+    for _ in 0..400 {
+        s.step(&dx_play::Input { forward: 1.0, run: true, ..Default::default() }, 1.0 / 60.0);
+        let p = s.player_location();
+        still = if ((p[0] - last[0]).powi(2) + (p[1] - last[1]).powi(2)).sqrt() < 0.5 { still + 1 } else { 0 };
+        last = p;
+        if still > 10 {
+            break;
+        }
+    }
+    assert!(still > 10, "no wall ahead of the start");
+    // the wall on the left, then run along it pressing into it (W + A), frames at 144 a second
+    s.step(&dx_play::Input { yaw: -16384, ..Default::default() }, 1.0 / 60.0);
+    let (w, a) = (dx_input::key_code("W").unwrap(), dx_input::key_code("A").unwrap());
+    s.input.key(w, true);
+    s.input.key(a, true);
+    let level_surfs = s.view.model.surfs.len();
+    let (mut between, mut moved) = (0, 0);
+    let start = s.player_location();
+    for frame in 0..288 {
+        s.advance(1.0 / 144.0);
+        let (cam, solid) = s.frame_solid_nodes((800, 600));
+        let solid: std::collections::HashSet<u32> = solid.expect("a walk of this level").into_iter().collect();
+        let (_, frames) = s.compute_visibility(&cam, 800, 600);
+        let model = s.vm.world_model.clone().expect("the level model");
+        let seen: std::collections::HashSet<u32> = frames[0]
+            .vis
+            .surfaces
+            .iter()
+            .map(|&(n, _, _)| n)
+            .filter(|&n| model.nodes.get(n as usize).is_some_and(|nd| nd.i_surf >= 0 && (nd.i_surf as usize) < level_surfs))
+            .collect();
+        let missing: Vec<&u32> = seen.difference(&solid).collect();
+        assert!(missing.is_empty(), "frame {frame}: {} level nodes seen from the drawn camera are not drawn: {missing:?}", missing.len());
+        assert_eq!(seen.len(), solid.len(), "frame {frame}: nodes drawn that its camera does not see");
+        if s.clock.alpha > 0.05 && s.clock.alpha < 0.95 {
+            between += 1;
+        }
+        moved = frame;
+    }
+    s.input.key(w, false);
+    s.input.key(a, false);
+    let p = s.player_location();
+    let run = ((p[0] - start[0]).powi(2) + (p[1] - start[1]).powi(2)).sqrt();
+    assert!(run > 300.0, "the player did not run along the wall ({run} units in {moved} frames)");
+    assert!(between > 100, "too few frames between steps ({between})");
+}
+
