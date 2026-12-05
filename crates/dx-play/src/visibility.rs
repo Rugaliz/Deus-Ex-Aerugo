@@ -257,8 +257,12 @@ impl Session {
     /// Runs the original's visibility pass from `cam` (`URender::OccludeFrame`: the main view, then the sky zone and
     /// mirror frames it opens): the actors drawn in any frame (each once) and every frame's result.
     pub fn compute_visibility(&mut self, cam: &Camera, w: i32, h: i32) -> (Vec<u32>, Vec<FrameVis>) {
-        self.vis_boxes.clear();
-        self.vis_cands = None;
+        // a frame walk (`frame_walk`) works on the actors and movers as the step's pass found them
+        let reuse = std::mem::take(&mut self.vis_reuse);
+        if !reuse {
+            self.vis_boxes.clear();
+            self.vis_cands = None;
+        }
         let prof = crate::step_profile() != 0;
         let mut t = std::time::Instant::now();
         let lap = |name: &'static str, t: &mut std::time::Instant| {
@@ -274,7 +278,7 @@ impl Session {
         let player_ctrl = self.vm.ip(player, "ShowFlags") & 0x800 != 0;
         let mut flags = self.vis_surf_flags().clone();
         lap("    flags", &mut t);
-        if self.vis_movers {
+        if self.vis_movers && !reuse {
             self.update_brush_tracker();
             lap("    brush tracker", &mut t);
             self.sync_world_nodes();

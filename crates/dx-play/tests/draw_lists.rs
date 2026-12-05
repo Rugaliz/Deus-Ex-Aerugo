@@ -129,3 +129,47 @@ fn a_frame_between_steps_draws_what_its_own_camera_sees() {
     assert!(between > 100, "too few frames between steps ({between})");
 }
 
+/// A frame walk (`Session::frame_walk`: the step pass's actor candidates, mesh boxes and brush tracker kept) finds
+/// exactly what a full pass from the same camera finds, in every frame (sky and mirrors too): surfaces and their lists,
+/// sprites and their order, zones, lights. Cameras moved and turned a little from the step's, as between steps.
+#[test]
+fn a_frame_walk_finds_what_a_full_pass_finds() {
+    let (mut checked, mut t_frame, mut t_full) = (0, 0.0, 0.0);
+    for map in ["01_NYC_UNATCOIsland", "06_HongKong_WanChai_Market", "10_Paris_Chateau", "14_OceanLab_Lab", "15_Area51_Page"] {
+        let Some(mut s) = open(map) else { return };
+        let (w, h) = (1280, 720);
+        s.frame_solid_nodes((w as u32, h as u32));
+        s.step_bound(1.0 / 60.0);
+        let base = s.camera();
+        for k in 0..16 {
+            let mut cam = base;
+            cam.yaw = cam.yaw.wrapping_add(k * 4096 + 300);
+            cam.pos[0] += (k % 3) as f32 * 4.0 - 4.0;
+            cam.pos[1] += (k % 5) as f32 * 2.0 - 4.0;
+            let t = std::time::Instant::now();
+            let frame = s.frame_walk(&cam, w, h).expect("a camera other than the step's gets a frame walk");
+            t_frame += t.elapsed().as_secs_f64();
+            let t = std::time::Instant::now();
+            let (_, full) = s.compute_visibility(&cam, w, h);
+            t_full += t.elapsed().as_secs_f64();
+            assert_eq!(frame.len(), full.len(), "{map} camera {k}: frame count");
+            for (i, (a, b)) in frame.iter().zip(&full).enumerate() {
+                // (leaf lights compared sorted: a hash map)
+                let shown = |v: &dx_vis::walk::Visibility| {
+                    let mut v = v.clone();
+                    let leaves: std::collections::BTreeMap<i32, Vec<u32>> = std::mem::take(&mut v.leaf_lights).into_iter().collect();
+                    format!("{v:?} {leaves:?}")
+                };
+                assert_eq!(shown(&a.vis), shown(&b.vis), "{map} camera {k} frame {i}: what the walk found");
+                assert_eq!(format!("{:?}", a.sprites), format!("{:?}", b.sprites), "{map} camera {k} frame {i}: sprites");
+                assert_eq!(format!("{:?}", a.lights), format!("{:?}", b.lights), "{map} camera {k} frame {i}: lights");
+                assert_eq!(a.parent, b.parent);
+            }
+            checked += 1;
+        }
+    }
+    if checked > 0 {
+        eprintln!("{checked} cameras: frame walk {:.3} ms, full pass {:.3} ms", t_frame * 1000.0 / checked as f64, t_full * 1000.0 / checked as f64);
+    }
+}
+

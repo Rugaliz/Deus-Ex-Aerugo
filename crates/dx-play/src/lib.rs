@@ -55,6 +55,8 @@ pub struct Input {
 
 /// An axis-aligned box: minimum and maximum corner.
 type Aabb = ([f32; 3], [f32; 3]);
+/// A visibility pass's actor candidates and mesh boxes (`Session::step_vis`).
+type StepVis = (Option<std::rc::Rc<Vec<(u32, u8)>>>, ue_registry::FxHashMap<u32, Option<Aabb>>);
 /// Render bounds per node, with the model they were made for (movers filtered in, model generation, map package).
 type RenderBounds = ((bool, u64, usize), Vec<Option<Aabb>>);
 /// The mover tracker of a level model: the model it was made for (generation, address, surface count), the tracker
@@ -115,6 +117,12 @@ pub struct Session {
     vis_boxes: ue_registry::FxHashMap<u32, Option<Aabb>>,
     /// The actors that may give a light item or a sprite in this visibility pass (`vis_candidates`).
     vis_cands: Option<std::rc::Rc<Vec<(u32, u8)>>>,
+    /// The main view's step pass's `vis_cands` and `vis_boxes`, set aside for the frame walks until the next step
+    /// (`frame_walk`; the viewport windows' passes after it start their own).
+    step_vis: Option<StepVis>,
+    /// The next `compute_visibility` is a frame walk: it keeps `vis_cands` and `vis_boxes` and leaves the brush tracker
+    /// as the step's pass left it.
+    vis_reuse: bool,
     /// Package index of the map in the VM's registry.
     map_pkg: usize,
     /// Draw the Vulkan view with the map's lightmaps (default) or with the flat shading of the CPU renderer.
@@ -254,7 +262,7 @@ impl Session {
         let rot = view.find_actor("PlayerStart").map(|(_, r)| r).unwrap_or([0.0; 3]);
         let player = vm.login_player("JCDentonMale").map_err(|e| e.to_string())?;
         vm.save_dir = Session::default_save_dir();
-        let mut s = Session { current_levels: Default::default(), vm, view, player, pitch: 0, yaw: rot[1] as i32, issues: load.issues, frames: 0, fov: 90.0, show_markers: false, draw_meshes: true, draw_sprites: true, show_ui: true, quit: false, meshes_drawn: 0, map_pkg: pi, lightmaps: true, brightness: 0.6, world_lighting: None, prev_use: false, input: dx_input::InputProcessor::new(load_bindings()), game: game.to_path_buf(), audio: None, map_name: map.to_string(), map_changed: false, shared_bindings: Default::default(), display: Default::default(), view_rect: None, clock: Default::default(), calc_view: None, vis_flags: None, brush_tracker: None, brush_polys: Default::default(), vis_movers: true, brush_tracker_synced: 0, render_bounds: None, brush_exports: Default::default(), static_subtree_bounds: None, vol_index: None, vis_cache: None, vis_cam: None, vis_size: (800, 600), world_light: None, wants_world_light: false, fog_skip: false, light_frame: 0, light_time: 0.0, light_step: 0, canvas: 0, third_person: Vec::new(), anim_surfs: None, anim_frames: Default::default(), coronas: [(0, 0.0); corona::MAX_CORONAS], corona_time: None, subview_vis: Vec::new(), subview_coronas: Vec::new(), subview_frames: Vec::new(), surface_details: Default::default(), draw_this_step: true, ui_mouse_last: None, console_time: None, mouse_turns_view: true, runtime_published: Default::default(), prep_ms: Vec::new(), vis_boxes: Default::default(), vis_cands: None, mouse_scale: 0.5, brightness_fixed: false, settings_quality: false, vk_quality: None, max_decals: 0, decal_order: Vec::new() };
+        let mut s = Session { current_levels: Default::default(), vm, view, player, pitch: 0, yaw: rot[1] as i32, issues: load.issues, frames: 0, fov: 90.0, show_markers: false, draw_meshes: true, draw_sprites: true, show_ui: true, quit: false, meshes_drawn: 0, map_pkg: pi, lightmaps: true, brightness: 0.6, world_lighting: None, prev_use: false, input: dx_input::InputProcessor::new(load_bindings()), game: game.to_path_buf(), audio: None, map_name: map.to_string(), map_changed: false, shared_bindings: Default::default(), display: Default::default(), view_rect: None, clock: Default::default(), calc_view: None, vis_flags: None, brush_tracker: None, brush_polys: Default::default(), vis_movers: true, brush_tracker_synced: 0, render_bounds: None, brush_exports: Default::default(), static_subtree_bounds: None, vol_index: None, vis_cache: None, vis_cam: None, vis_size: (800, 600), world_light: None, wants_world_light: false, fog_skip: false, light_frame: 0, light_time: 0.0, light_step: 0, canvas: 0, third_person: Vec::new(), anim_surfs: None, anim_frames: Default::default(), coronas: [(0, 0.0); corona::MAX_CORONAS], corona_time: None, subview_vis: Vec::new(), subview_coronas: Vec::new(), subview_frames: Vec::new(), surface_details: Default::default(), draw_this_step: true, ui_mouse_last: None, console_time: None, mouse_turns_view: true, runtime_published: Default::default(), prep_ms: Vec::new(), vis_boxes: Default::default(), vis_cands: None, step_vis: None, vis_reuse: false, mouse_scale: 0.5, brightness_fixed: false, settings_quality: false, vk_quality: None, max_decals: 0, decal_order: Vec::new() };
         s.shade_filled_faces();
         s.install_key_commands();
         s.apply_yaw();

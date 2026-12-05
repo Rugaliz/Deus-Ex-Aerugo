@@ -141,7 +141,10 @@ impl Session {
     /// for the step's camera, left out the surfaces and actors that come into view at the picture's edges from there
     /// (most of the frames while moving, most visibly beside a wall: holes at the screen's side). The step's pass
     /// stays what the game counts as rendered (`mark_rendered`); this one only says what the frame draws.
-    pub(crate) fn frame_walk(&mut self, cam: &Camera, w: i32, h: i32) -> Option<Vec<dx_vis::walk::FrameVis>> {
+    ///
+    /// Nothing moves between a step and the frames drawn after it, so the walk takes the step pass's actor candidates
+    /// and mesh boxes (`step_vis`) and its brush tracker as they are: the same result as a full pass, for less.
+    pub fn frame_walk(&mut self, cam: &Camera, w: i32, h: i32) -> Option<Vec<dx_vis::walk::FrameVis>> {
         let (c, cw, ch) = self.vis_cam?;
         if self.vis_cache.as_ref().map(|(m, _)| *m != self.map_pkg).unwrap_or(true) {
             return None;
@@ -150,7 +153,13 @@ impl Session {
         if same {
             return None;
         }
-        Some(self.compute_visibility(cam, w, h).1)
+        let (cands, boxes) = self.step_vis.take()?;
+        let (saved_cands, saved_boxes) = (std::mem::replace(&mut self.vis_cands, cands), std::mem::replace(&mut self.vis_boxes, boxes));
+        self.vis_reuse = true;
+        let frames = self.compute_visibility(cam, w, h).1;
+        // (boxes found now stay for the next frame of this step)
+        self.step_vis = Some((std::mem::replace(&mut self.vis_cands, saved_cands), std::mem::replace(&mut self.vis_boxes, saved_boxes)));
+        Some(frames)
     }
 
     /// The child views of a frame's own pass (`frame_walk`) keep the fog atlas of the step pass's frame with the same
@@ -411,10 +420,13 @@ impl Session {
         let (drawn, frames) = match self.scene_view(cam) {
             Some((c, r)) => {
                 self.vis_cam = Some((c, r[2], r[3]));
-                self.compute_visibility(&c, r[2], r[3])
+                let out = self.compute_visibility(&c, r[2], r[3]);
+                self.step_vis = Some((self.vis_cands.take(), std::mem::take(&mut self.vis_boxes)));
+                out
             }
             None => {
                 self.vis_cam = None;
+                self.step_vis = None;
                 (Vec::new(), Vec::new())
             }
         };
