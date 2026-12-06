@@ -5,7 +5,7 @@ your own copy of the game; Aerugo only replaces the old program that runs it. Mi
 gameplay are the original's, because Aerugo runs the game's own scripts and data; the few things it repairs are
 [listed below](#fixes-to-the-original-game).
 
-> **Version 1.0. The whole game is playable from start to finish**: the intro, the training, every mission and all
+> **Version 1.1. The whole game is playable from start to finish**: the intro, the training, every mission and all
 > three endings have been played through, and most of the bugs found on the way are fixed. If you find one, please tell
 > us in the [issues](https://github.com/Rugaliz/Deus-Ex-Aerugo/issues).
 
