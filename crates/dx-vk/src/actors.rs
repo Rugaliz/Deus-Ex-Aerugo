@@ -58,6 +58,11 @@ pub struct DetailPoly {
     pub node: u32,
     pub texture: String,
     pub points: Vec<([f32; 3], [f32; 2], f32)>,
+    /// Each point's view depth, and the layer's `NearZ`: with the improved picture the fade is worked out per pixel
+    /// from them (`min(255, round(100 (NearZ / z - 1)))`, the original's per-point formula) instead of blended
+    /// between the points, whose fan of triangles left whole triangles of near wall almost without the layer.
+    pub depths: Vec<f32>,
+    pub near: f32,
 }
 
 /// Push constants of a run of mesh triangles: view-projection, (alpha test, unused...).
@@ -178,6 +183,9 @@ pub struct ActorRenderer {
     /// Where this frame slot's part of the slot buffer and of the triangle buffer ends.
     light_end: usize,
     lod_end: usize,
+    /// Detail layers faded per pixel (any picture option over the original's); the original's look blends the fade
+    /// between the polygon's points as D3D did.
+    pixel_detail_fade: bool,
     /// The main frame's detail texture layers (D3D's detail pass of the solid surfaces), set by the session per frame.
     pub details: Vec<DetailPoly>,
     /// The layers of its translucent and modulated third-list surfaces, by node (drawn right after each).
@@ -491,6 +499,7 @@ impl ActorRenderer {
                 decal_pipeline,
                 details: Vec::new(),
                 details_blended: HashMap::new(),
+                pixel_detail_fade: cx.quality() != crate::Quality::ORIGINAL,
                 frame_x: 640.0,
                 clip: [0.0; 4],
                 drawn: 0,
@@ -1012,10 +1021,13 @@ impl ActorRenderer {
         for p in polys {
             let Some(Some(tex)) = self.textures.get(&(p.texture.clone(), TEX_DETAIL)) else { continue };
             let first = verts.len();
-            // D3D's triangle fan
+            // D3D's triangle fan; per pixel: the depth and NearZ ride in the colour's other channels
+            let depth = |i: usize| p.depths.get(i).copied().unwrap_or(0.0);
             for k in 1..p.points.len().saturating_sub(1) {
-                for &(pos, uv, a) in [&p.points[0], &p.points[k], &p.points[k + 1]] {
-                    verts.push(LodVertex { pos, uv, color: [a, a, a], fog: [0.0; 3], normal: [0.0; 3], light: NO_LIGHTS });
+                for i in [0, k, k + 1] {
+                    let (pos, uv, a) = p.points[i];
+                    let color = if self.pixel_detail_fade { [a, depth(i), p.near] } else { [a, a, a] };
+                    verts.push(LodVertex { pos, uv, color, fog: [0.0; 3], normal: [0.0; 3], light: NO_LIGHTS });
                 }
             }
             let n = verts.len() - first;
@@ -1037,7 +1049,7 @@ impl ActorRenderer {
             std::ptr::copy_nonoverlapping(verts.as_ptr(), self.lod_ptr.0.add(base), verts.len());
             cx.device.cmd_bind_vertex_buffers(cb, 0, &[self.lod_buf.buffer], &[0]);
             cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, self.detail_pipeline);
-            let push = LodPush { vp: *vp, params: [0; 4], clip: [0.0; 4] };
+            let push = LodPush { vp: *vp, params: [self.pixel_detail_fade as u32, 0, 0, 0], clip: [0.0; 4] };
             let bytes = bytemuck::bytes_of(&push);
             cx.device.cmd_push_constants(cb, self.lod_layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
             for (set, first, count) in runs {

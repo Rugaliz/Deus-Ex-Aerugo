@@ -34,6 +34,7 @@ pub fn detail_layers(frame: &Frame, node: u32, pts: &[dx_vis::raster::TPoint], u
                 [(u[0] * umult[0] * scale as f64) as f32, (u[1] * umult[1] * scale as f64) as f32]
             };
             let mut poly = Vec::new();
+            let mut depths = Vec::new();
             let mut prev = n - 1;
             for cur in 0..n {
                 if is_near[prev] != is_near[cur] {
@@ -43,16 +44,18 @@ pub fn detail_layers(frame: &Frame, node: u32, pts: &[dx_vis::raster::TPoint], u
                     let s = 1.0 - t;
                     let w = world(std::array::from_fn(|k| s * a[k] + t * b[k]));
                     poly.push((w.map(|x| x as f32), tex(w), 0.0));
+                    depths.push(near);
                 }
                 if is_near[cur] {
                     let w = world(view(&pts[cur]));
                     let a = ((((near as f64 / pts[cur].view[2] as f64) - 1.0) * 100.0) as f32).round_ties_even();
                     let a = if a > 255.0 || a < 0.0 { 255.0 } else { a };
                     poly.push((w.map(|x| x as f32), tex(w), a / 255.0));
+                    depths.push(pts[cur].view[2]);
                 }
                 prev = cur;
             }
-            out.push(DetailPoly { node, texture: texture.to_string(), points: poly });
+            out.push(DetailPoly { node, texture: texture.to_string(), points: poly, depths, near });
         }
         scale = (scale as f64 * 4.223f32 as f64) as f32;
         near = (near as f64 * 0.236_798_48f32 as f64) as f32;
