@@ -22,7 +22,8 @@ layout(location = 3) flat out uint v_flags;
 layout(location = 4) out vec2 v_lm;
 layout(location = 5) flat out vec3 v_ambient;
 void main() {
-    gl_Position = pc.view_proj * vec4(in_pos, 1.0);
+    // relative to the eye (cam_pos, in the vertices' space): see actors.rs eye_of
+    gl_Position = pc.view_proj * vec4(in_pos - pc.cam_pos.xyz, 0.0) + pc.view_proj * vec4(pc.cam_pos.xyz, 1.0);
     v_pos = in_pos;
     v_normal = in_normal;
     // auto-panning surfaces (the original: (int(speed * time * 35 * 256) & 0x3ffff) / 256 added to the pan)

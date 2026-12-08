@@ -68,6 +68,8 @@ struct LodPush {
     params: [u32; 4],
     /// A mirror frame's plane (its `NearClip` in world terms): mesh points on the reflected camera's side are not drawn.
     clip: [f32; 4],
+    /// The eye in the vertices' space (`eye_of(vp)`): positions are taken relative to it before the matrix.
+    origin: [f32; 4],
 }
 
 /// Mesh triangle corners one frame can hold (the buffer has a part for each frame slot, rewritten by its frames).
@@ -83,6 +85,8 @@ const MAX_SLOTS: usize = 8192;
 struct DecalPush {
     vp: [f32; 16],
     params: [f32; 4],
+    /// The eye in world space (`eye_of(vp)`).
+    origin: [f32; 4],
 }
 
 /// Push constants of a sprite: view-projection, centre, half-width and half-height axes, (glow, kind, alpha test).
@@ -282,6 +286,31 @@ pub fn face_corners(lod: &ue_assets::mesh::LodMesh, pose: &[[f32; 3]], f: &ue_as
 }
 
 /// Column-major `a * b`.
+/// The eye of a view-projection matrix (column-major) in its input space: the point whose clip x, y and w are all 0.
+/// The vertex shaders take positions relative to it, `vp (p - eye, 0) + vp (eye, 1)`: the first term then has only
+/// small numbers in it, and the second is the same for every vertex. `vp (p, 1)` straight from world positions some
+/// 10000 units out loses about 0.001 units per vertex to cancellation, a different error at each vertex: surfaces drawn
+/// on other surfaces (detail layers, decals) from other vertices then fell behind them over whole triangles, by more
+/// than their depth bias. The origin when the matrix has no eye (singular).
+pub fn eye_of(vp: &[f32; 16]) -> [f32; 3] {
+    let m = |r: usize, c: usize| vp[c * 4 + r] as f64;
+    let rows = [0, 1, 3];
+    let a: [[f64; 3]; 3] = rows.map(|r| [m(r, 0), m(r, 1), m(r, 2)]);
+    let b: [f64; 3] = rows.map(|r| -m(r, 3));
+    let det = |a: &[[f64; 3]; 3]| a[0][0] * (a[1][1] * a[2][2] - a[1][2] * a[2][1]) - a[0][1] * (a[1][0] * a[2][2] - a[1][2] * a[2][0]) + a[0][2] * (a[1][0] * a[2][1] - a[1][1] * a[2][0]);
+    let d = det(&a);
+    if d.abs() < 1e-30 {
+        return [0.0; 3];
+    }
+    std::array::from_fn(|k| {
+        let mut ak = a;
+        for i in 0..3 {
+            ak[i][k] = b[i];
+        }
+        (det(&ak) / d) as f32
+    })
+}
+
 pub fn mat_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
     let mut o = [0.0; 16];
     for c in 0..4 {
@@ -921,7 +950,8 @@ impl ActorRenderer {
                 };
                 cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, pipeline);
                 cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.lod_layout, 0, &[set, self.light_set], &[]);
-                let push = LodPush { vp: *vp, params: [masked as u32, 0, 0, 0], clip: self.clip };
+                let e = eye_of(vp);
+                let push = LodPush { vp: *vp, params: [masked as u32, 0, 0, 0], clip: self.clip, origin: [e[0], e[1], e[2], 0.0] };
                 let bytes = bytemuck::bytes_of(&push);
                 cx.device.cmd_push_constants(cb, self.lod_layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
                 let marked = mark.filter(|_| matches!(kind, Kind::Opaque));
@@ -1037,7 +1067,8 @@ impl ActorRenderer {
             std::ptr::copy_nonoverlapping(verts.as_ptr(), self.lod_ptr.0.add(base), verts.len());
             cx.device.cmd_bind_vertex_buffers(cb, 0, &[self.lod_buf.buffer], &[0]);
             cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, self.detail_pipeline);
-            let push = LodPush { vp: *vp, params: [0; 4], clip: [0.0; 4] };
+            let e = eye_of(vp);
+            let push = LodPush { vp: *vp, params: [0; 4], clip: [0.0; 4], origin: [e[0], e[1], e[2], 0.0] };
             let bytes = bytemuck::bytes_of(&push);
             cx.device.cmd_push_constants(cb, self.lod_layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
             for (set, first, count) in runs {
@@ -1085,7 +1116,8 @@ impl ActorRenderer {
         // slot buffer
         unsafe {
             std::ptr::copy_nonoverlapping(verts.as_ptr(), self.light_ptr.0.add(first), verts.len());
-            let push = DecalPush { vp: *vp, params: [f32::from_bits(first as u32), 0.0, size.0.max(1) as f32, size.1.max(1) as f32] };
+            let e = eye_of(vp);
+            let push = DecalPush { vp: *vp, params: [f32::from_bits(first as u32), 0.0, size.0.max(1) as f32, size.1.max(1) as f32], origin: [e[0], e[1], e[2], 0.0] };
             cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, self.decal_pipeline);
             cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.decal_layout, 0, &[set, self.light_set], &[]);
             let bytes = bytemuck::bytes_of(&push);
@@ -1202,5 +1234,35 @@ mod tests {
         assert_eq!(ActorRenderer::face_blend(0x4044, false), (Kind::Translucent, false));
         assert_eq!(ActorRenderer::face_blend(0x4040, false), (Kind::Modulated, false));
         assert_eq!(ActorRenderer::face_blend(0x4040, true), (Kind::Modulated, true));
+    }
+
+    /// `eye_of` finds the camera of a view-projection, a mirror's reflected one and a mover's local one alike, and the
+    /// eye-relative form puts a far-out wall point where the matrix does.
+    #[test]
+    fn eye_of_finds_the_camera() {
+        let cam = dx_soft::Camera { pos: [-11357.246, 3348.3376, 127.7], pitch: 300, yaw: 61055, fov: 90.0, roll: 0 };
+        let vp = crate::world::view_proj(&cam, 3440.0 / 1440.0, 1.0, 65536.0);
+        let e = eye_of(&vp);
+        for k in 0..3 {
+            assert!((e[k] - cam.pos[k]).abs() < 0.01, "{e:?}");
+        }
+        // a mover moved by (100, -50, 8): the camera in its local space
+        let mut pre = [0.0f32; 16];
+        pre[0] = 1.0;
+        pre[5] = 1.0;
+        pre[10] = 1.0;
+        pre[15] = 1.0;
+        pre[12..15].copy_from_slice(&[100.0, -50.0, 8.0]);
+        let local = eye_of(&mat_mul(&vp, &pre));
+        assert!((local[0] - (cam.pos[0] - 100.0)).abs() < 0.01 && (local[1] - (cam.pos[1] + 50.0)).abs() < 0.01 && (local[2] - (cam.pos[2] - 8.0)).abs() < 0.01, "{local:?}");
+        // the same clip position, in f64, as the matrix gives (the shader's two terms)
+        let p = [-11257.941f32, 3248.0, 160.0];
+        let full = |v: [f64; 4]| -> [f64; 4] { std::array::from_fn(|r| (0..4).map(|c| vp[c * 4 + r] as f64 * v[c]).sum()) };
+        let want = full([p[0] as f64, p[1] as f64, p[2] as f64, 1.0]);
+        let a = full([(p[0] - e[0]) as f64, (p[1] - e[1]) as f64, (p[2] - e[2]) as f64, 0.0]);
+        let b = full([e[0] as f64, e[1] as f64, e[2] as f64, 1.0]);
+        for r in 0..4 {
+            assert!((a[r] + b[r] - want[r]).abs() < 1e-6 * want[3].abs().max(1.0), "{r}: {} vs {}", a[r] + b[r], want[r]);
+        }
     }
 }
