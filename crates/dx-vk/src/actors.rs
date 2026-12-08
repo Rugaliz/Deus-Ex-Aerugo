@@ -287,11 +287,7 @@ pub fn face_corners(lod: &ue_assets::mesh::LodMesh, pose: &[[f32; 3]], f: &ue_as
 
 /// Column-major `a * b`.
 /// The eye of a view-projection matrix (column-major) in its input space: the point whose clip x, y and w are all 0.
-/// The vertex shaders take positions relative to it, `vp (p - eye, 0) + vp (eye, 1)`: the first term then has only
-/// small numbers in it, and the second is the same for every vertex. `vp (p, 1)` straight from world positions some
-/// 10000 units out loses about 0.001 units per vertex to cancellation, a different error at each vertex: surfaces drawn
-/// on other surfaces (detail layers, decals) from other vertices then fell behind them over whole triangles, by more
-/// than their depth bias. The origin when the matrix has no eye (singular).
+/// The vertex shaders take positions relative to an origin near the eye, `rebase(vp, o) (p - o, 1)`.
 pub fn eye_of(vp: &[f32; 16]) -> [f32; 3] {
     let m = |r: usize, c: usize| vp[c * 4 + r] as f64;
     let rows = [0, 1, 3];
@@ -309,6 +305,20 @@ pub fn eye_of(vp: &[f32; 16]) -> [f32; 3] {
         }
         (det(&ak) / d) as f32
     })
+}
+
+/// `vp` moved to origin `o`: `vp T(o)`, its last column `vp (o, 1)` worked out in f64. The vertex shaders then take
+/// `rebase(vp, o) (p - o, 1)`: only small numbers reach the GPU's f32 arithmetic. `vp (p, 1)` straight from world
+/// positions some 10000 units out lost about 0.001 units per vertex to cancellation; surfaces drawn on other surfaces
+/// from other vertices (detail layers, decals) then fell behind them by more than their depth bias. The last column must
+/// be exact here, not summed on the GPU: there its error is one offset per draw, different between the wall's draw and
+/// its detail layer's, which hid the layer over whole surfaces.
+pub fn rebase(vp: &[f32; 16], o: [f32; 3]) -> [f32; 16] {
+    let mut m = *vp;
+    for r in 0..4 {
+        m[12 + r] = (vp[r] as f64 * o[0] as f64 + vp[4 + r] as f64 * o[1] as f64 + vp[8 + r] as f64 * o[2] as f64 + vp[12 + r] as f64) as f32;
+    }
+    m
 }
 
 pub fn mat_mul(a: &[f32; 16], b: &[f32; 16]) -> [f32; 16] {
@@ -951,7 +961,7 @@ impl ActorRenderer {
                 cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, pipeline);
                 cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.lod_layout, 0, &[set, self.light_set], &[]);
                 let e = eye_of(vp);
-                let push = LodPush { vp: *vp, params: [masked as u32, 0, 0, 0], clip: self.clip, origin: [e[0], e[1], e[2], 0.0] };
+                let push = LodPush { vp: rebase(vp, e), params: [masked as u32, 0, 0, 0], clip: self.clip, origin: [e[0], e[1], e[2], 0.0] };
                 let bytes = bytemuck::bytes_of(&push);
                 cx.device.cmd_push_constants(cb, self.lod_layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
                 let marked = mark.filter(|_| matches!(kind, Kind::Opaque));
@@ -1068,7 +1078,7 @@ impl ActorRenderer {
             cx.device.cmd_bind_vertex_buffers(cb, 0, &[self.lod_buf.buffer], &[0]);
             cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, self.detail_pipeline);
             let e = eye_of(vp);
-            let push = LodPush { vp: *vp, params: [0; 4], clip: [0.0; 4], origin: [e[0], e[1], e[2], 0.0] };
+            let push = LodPush { vp: rebase(vp, e), params: [0; 4], clip: [0.0; 4], origin: [e[0], e[1], e[2], 0.0] };
             let bytes = bytemuck::bytes_of(&push);
             cx.device.cmd_push_constants(cb, self.lod_layout, vk::ShaderStageFlags::VERTEX | vk::ShaderStageFlags::FRAGMENT, 0, bytes);
             for (set, first, count) in runs {
@@ -1117,7 +1127,7 @@ impl ActorRenderer {
         unsafe {
             std::ptr::copy_nonoverlapping(verts.as_ptr(), self.light_ptr.0.add(first), verts.len());
             let e = eye_of(vp);
-            let push = DecalPush { vp: *vp, params: [f32::from_bits(first as u32), 0.0, size.0.max(1) as f32, size.1.max(1) as f32], origin: [e[0], e[1], e[2], 0.0] };
+            let push = DecalPush { vp: rebase(vp, e), params: [f32::from_bits(first as u32), 0.0, size.0.max(1) as f32, size.1.max(1) as f32], origin: [e[0], e[1], e[2], 0.0] };
             cx.device.cmd_bind_pipeline(cb, vk::PipelineBindPoint::GRAPHICS, self.decal_pipeline);
             cx.device.cmd_bind_descriptor_sets(cb, vk::PipelineBindPoint::GRAPHICS, self.decal_layout, 0, &[set, self.light_set], &[]);
             let bytes = bytemuck::bytes_of(&push);
@@ -1255,14 +1265,13 @@ mod tests {
         pre[12..15].copy_from_slice(&[100.0, -50.0, 8.0]);
         let local = eye_of(&mat_mul(&vp, &pre));
         assert!((local[0] - (cam.pos[0] - 100.0)).abs() < 0.01 && (local[1] - (cam.pos[1] + 50.0)).abs() < 0.01 && (local[2] - (cam.pos[2] - 8.0)).abs() < 0.01, "{local:?}");
-        // the same clip position, in f64, as the matrix gives (the shader's two terms)
+        // the shader's form gives the matrix's clip position (in f64)
         let p = [-11257.941f32, 3248.0, 160.0];
-        let full = |v: [f64; 4]| -> [f64; 4] { std::array::from_fn(|r| (0..4).map(|c| vp[c * 4 + r] as f64 * v[c]).sum()) };
-        let want = full([p[0] as f64, p[1] as f64, p[2] as f64, 1.0]);
-        let a = full([(p[0] - e[0]) as f64, (p[1] - e[1]) as f64, (p[2] - e[2]) as f64, 0.0]);
-        let b = full([e[0] as f64, e[1] as f64, e[2] as f64, 1.0]);
+        let mul = |m: &[f32; 16], v: [f64; 4]| -> [f64; 4] { std::array::from_fn(|r| (0..4).map(|c| m[c * 4 + r] as f64 * v[c]).sum()) };
+        let want = mul(&vp, [p[0] as f64, p[1] as f64, p[2] as f64, 1.0]);
+        let got = mul(&rebase(&vp, e), [(p[0] - e[0]) as f64, (p[1] - e[1]) as f64, (p[2] - e[2]) as f64, 1.0]);
         for r in 0..4 {
-            assert!((a[r] + b[r] - want[r]).abs() < 1e-6 * want[3].abs().max(1.0), "{r}: {} vs {}", a[r] + b[r], want[r]);
+            assert!((got[r] - want[r]).abs() < 1e-5 * want[3].abs().max(1.0), "{r}: {} vs {}", got[r], want[r]);
         }
     }
 }

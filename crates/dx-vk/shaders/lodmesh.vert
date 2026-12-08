@@ -8,7 +8,7 @@ layout(push_constant) uniform Push {
     mat4 vp;
     uvec4 params; // x: alpha test (PF_Masked)
     vec4 clip;    // a mirror frame's plane: points with dot(xyz, p) < w are not drawn; all zero = off
-    vec4 origin;  // the eye in the vertices' space: positions relative to it keep the depth exact (actors.rs eye_of)
+    vec4 origin;  // vp is moved to this point near the eye: small numbers keep the depth exact (actors.rs rebase)
 } pc;
 layout(location = 0) in vec3 in_pos;
 layout(location = 1) in vec2 in_uv;
@@ -29,5 +29,5 @@ void main() {
     v_pos = in_pos;
     v_normal = in_normal;
     v_light = in_light;
-    gl_Position = pc.vp * vec4(in_pos - pc.origin.xyz, 0.0) + pc.vp * vec4(pc.origin.xyz, 1.0);
+    gl_Position = pc.vp * vec4(in_pos - pc.origin.xyz, 1.0);
 }
