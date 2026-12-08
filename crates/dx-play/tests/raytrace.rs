@@ -58,15 +58,13 @@ fn picture(s: &mut Session, r: &mut Option<dx_vk::renderer::Renderer>, q: &str) 
 fn objects_cast_ray_traced_shadows_on_the_floor() {
     let Some(mut s) = hall_with_a_crate() else { return };
     let mut r = None;
-    // all three over the original's look (the 10-bit scene), so the detail layers fade alike (per pixel) and only the
-    // shadows tell them apart
-    let Some(off) = picture(&mut s, &mut r, "0,1,1,0,0,0,0") else { return };
+    let Some(off) = picture(&mut s, &mut r, "0,1,0,0,0,0,0") else { return };
     if !r.as_ref().is_some_and(|r: &dx_vk::renderer::Renderer| r.cx.rt.is_some()) {
         eprintln!("no ray queries on this device");
         return;
     }
-    let on = picture(&mut s, &mut r, "0,1,1,0,0,1,0").unwrap();
-    let ao = picture(&mut s, &mut r, "0,1,1,0,0,1,1").unwrap();
+    let on = picture(&mut s, &mut r, "0,1,0,0,0,1,0").unwrap();
+    let ao = picture(&mut s, &mut r, "0,1,0,0,0,1,1").unwrap();
     for (name, img) in [("rt_off", &off), ("rt_shadows", &on), ("rt_shadows_ao", &ao)] {
         std::fs::write(shots().join(format!("{name}.png")), dx_soft::png(img.width, img.height, &img.rgba)).unwrap();
     }

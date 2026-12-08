@@ -17,10 +17,5 @@ layout(location = 0) out vec4 out_color;
 void main() {
     vec3 t = texture(tex, v_uv).rgb;
     float a = v_color.r;
-    // the improved picture: the fade from this pixel's own depth (v_color.g, interpolated exactly: it is linear on the
-    // polygon) and the layer's NearZ (v_color.b), with the original's formula min(255, round(100 (NearZ / z - 1)))
-    if (pc.params.x == 1u && v_color.g > 0.0) {
-        a = clamp(round(100.0 * (v_color.b / v_color.g - 1.0)), 0.0, 255.0) / 255.0;
-    }
     out_color = vec4(t * a + vec3(128.0 / 255.0) * (1.0 - a), 1.0);
 }
