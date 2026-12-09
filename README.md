@@ -163,6 +163,9 @@ before): please attach them to bug reports. After a crash, attach `deusex.previo
 Extras, from a command prompt in the game folder: `deus_ex_aerugo --windowed` plays in a window, `deus_ex_aerugo --size 1920x1080`
 sets its size, `--no-logo` skips the opening logo, `--load 12` starts in your saved game 12, `--no-audio` plays without
 sound, and `deus_ex_aerugo --import-save "Save/Save0001/<map>.dxs"` continues a game saved by the original.
+With more than one graphics card the game picks a dedicated one that can run it; the log lists them all
+(`[vulkan] device 0: ...`), and the environment variable `DX_GPU` chooses another (its number, or part of its name,
+e.g. `DX_GPU=intel`).
 
 ## Mods
 

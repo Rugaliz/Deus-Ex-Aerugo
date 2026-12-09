@@ -109,6 +109,34 @@ impl Default for Quality {
         Quality::ORIGINAL
     }
 }
+/// What to do when Vulkan is missing or too old, said with every such error.
+const DRIVER_HINT: &str = "Deus Ex Aerugo needs a graphics driver with Vulkan 1.3: install or update the driver of your graphics card (NVIDIA, AMD or Intel; on Linux, Mesa 22 or newer)";
+
+/// Why device `d` cannot run the renderer (`None`: it can): Vulkan 1.3 with dynamic rendering, synchronization2 and
+/// demote-to-helper, the depth/stencil format, a graphics queue.
+fn device_unsuitable(instance: &ash::Instance, d: vk::PhysicalDevice, props: &vk::PhysicalDeviceProperties) -> Option<String> {
+    // SAFETY: `d` is one of `instance`'s physical devices; these are queries on it
+    unsafe {
+        if props.api_version < vk::API_VERSION_1_3 {
+            let v = props.api_version;
+            return Some(format!("Vulkan {}.{} (1.3 needed)", vk::api_version_major(v), vk::api_version_minor(v)));
+        }
+        let mut f13 = vk::PhysicalDeviceVulkan13Features::default();
+        let mut f2 = vk::PhysicalDeviceFeatures2::default().push_next(&mut f13);
+        instance.get_physical_device_features2(d, &mut f2);
+        if f13.dynamic_rendering != vk::TRUE || f13.synchronization2 != vk::TRUE || f13.shader_demote_to_helper_invocation != vk::TRUE {
+            return Some("missing Vulkan 1.3 features".into());
+        }
+        if !instance.get_physical_device_format_properties(d, DEPTH_FORMAT).optimal_tiling_features.contains(vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT) {
+            return Some(format!("no {DEPTH_FORMAT:?} depth buffer"));
+        }
+        if !instance.get_physical_device_queue_family_properties(d).iter().any(|q| q.queue_flags.contains(vk::QueueFlags::GRAPHICS)) {
+            return Some("no graphics queue".into());
+        }
+        None
+    }
+}
+
 /// Depth with a stencil (the stencil marks where mirror surfaces are visible, so reflections are drawn only there).
 pub const DEPTH_FORMAT: vk::Format = vk::Format::D32_SFLOAT_S8_UINT;
 const DEPTH_ASPECTS: vk::ImageAspectFlags = vk::ImageAspectFlags::from_raw(vk::ImageAspectFlags::DEPTH.as_raw() | vk::ImageAspectFlags::STENCIL.as_raw());
@@ -349,7 +377,7 @@ impl Context {
 
     pub fn new(validation: bool, instance_extensions: &[*const c_char]) -> Result<Context> {
         unsafe {
-            let entry = ash::Entry::load()?;
+            let entry = ash::Entry::load().map_err(|e| Error(format!("Vulkan is not available ({e}). {DRIVER_HINT}")))?;
             let layer = c"VK_LAYER_KHRONOS_validation";
             let have_layer = validation
                 && entry
@@ -368,7 +396,10 @@ impl Context {
             if have_layer {
                 info = info.enabled_layer_names(&layers);
             }
-            let instance = entry.create_instance(&info, None)?;
+            let instance = entry.create_instance(&info, None).map_err(|e| match e {
+                vk::Result::ERROR_INCOMPATIBLE_DRIVER => Error(format!("no Vulkan 1.3 driver ({e:?}). {DRIVER_HINT}")),
+                e => Error(format!("cannot start Vulkan ({e:?}). {DRIVER_HINT}")),
+            })?;
 
             let debug = if have_layer {
                 let loader = ash::ext::debug_utils::Instance::new(&entry, &instance);
@@ -388,25 +419,43 @@ impl Context {
                 None
             };
 
-            // Prefer a discrete GPU.
+            // the devices that can run the renderer; of those a discrete GPU first, then an integrated one (a machine
+            // with an old discrete card and a capable integrated one uses the latter); `DX_GPU` (an index of the list
+            // printed in the log, or part of a name) chooses one
             let devices = instance.enumerate_physical_devices()?;
-            let physical = *devices
-                .iter()
-                .max_by_key(|&&d| match instance.get_physical_device_properties(d).device_type {
-                    vk::PhysicalDeviceType::DISCRETE_GPU => 3,
-                    vk::PhysicalDeviceType::INTEGRATED_GPU => 2,
-                    _ => 1,
-                })
-                .ok_or_else(|| Error("no Vulkan device".into()))?;
+            let mut usable = Vec::new();
+            let mut report = Vec::new();
+            for (i, &d) in devices.iter().enumerate() {
+                let props = instance.get_physical_device_properties(d);
+                let name = props.device_name_as_c_str().map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
+                let why = device_unsuitable(&instance, d, &props);
+                println!("[vulkan] device {i}: {name} ({:?}){}", props.device_type, why.as_deref().map(|w| format!(": not usable, {w}")).unwrap_or_default());
+                match why {
+                    None => usable.push((i, d, name, props.device_type)),
+                    Some(w) => report.push(format!("{name}: {w}")),
+                }
+            }
+            let chosen = std::env::var("DX_GPU").ok().filter(|v| !v.trim().is_empty()).and_then(|want| {
+                let want = want.trim().to_lowercase();
+                let found = usable.iter().find(|u| want.parse::<usize>().ok() == Some(u.0) || u.2.to_lowercase().contains(&want));
+                if found.is_none() {
+                    eprintln!("[vulkan] DX_GPU={want}: no usable device matches; choosing by type");
+                }
+                found.cloned()
+            });
+            let rank = |t: vk::PhysicalDeviceType| match t {
+                vk::PhysicalDeviceType::DISCRETE_GPU => 3,
+                vk::PhysicalDeviceType::INTEGRATED_GPU => 2,
+                _ => 1,
+            };
+            let Some((_, physical, device_name, _)) = chosen.or_else(|| usable.iter().max_by_key(|u| (rank(u.3), std::cmp::Reverse(u.0))).cloned()) else {
+                return Err(Error(if report.is_empty() {
+                    format!("no Vulkan device found. {DRIVER_HINT}")
+                } else {
+                    format!("no graphics card here can run the game: {}. {DRIVER_HINT}", report.join("; "))
+                }));
+            };
             let props = instance.get_physical_device_properties(physical);
-            let device_name = props.device_name_as_c_str().map(|c| c.to_string_lossy().into_owned()).unwrap_or_default();
-            if props.api_version < vk::API_VERSION_1_3 {
-                return Err(Error(format!("{device_name}: Vulkan 1.3 is required")));
-            }
-            let fmt = instance.get_physical_device_format_properties(physical, DEPTH_FORMAT);
-            if !fmt.optimal_tiling_features.contains(vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT) {
-                return Err(Error(format!("{device_name}: the depth/stencil format {DEPTH_FORMAT:?} is not supported")));
-            }
             let queue_family = instance
                 .get_physical_device_queue_family_properties(physical)
                 .iter()
