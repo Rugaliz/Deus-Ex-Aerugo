@@ -36,6 +36,12 @@ pub struct Presenter {
     views: Vec<vk::ImageView>,
     format: vk::Format,
     pub extent: vk::Extent2D,
+    /// The window size the swapchain was last made for (the surface may clamp its extent to something else: comparing
+    /// with `extent` made it again every frame).
+    pub requested: (u32, u32),
+    /// The swapchain no longer matches the surface (acquire or present said suboptimal or out of date, e.g. after the
+    /// window moved to another monitor): made again before the next frame.
+    stale: bool,
     /// Per frame slot: the acquired image's semaphore, the frame's fence, command buffer and descriptor set.
     image_available: [vk::Semaphore; N],
     render_finished: Vec<vk::Semaphore>,
@@ -155,6 +161,8 @@ impl Presenter {
                 pool,
                 set,
                 frames: 0,
+                requested: size,
+                stale: false,
                 sampler,
                 layout,
                 pipeline,
@@ -167,6 +175,8 @@ impl Presenter {
     }
 
     fn create_swapchain(&mut self, cx: &Context, size: (u32, u32)) -> Result<()> {
+        self.requested = size;
+        self.stale = false;
         unsafe {
             cx.device.device_wait_idle()?;
             let caps = self.surface_loader.get_physical_device_surface_capabilities(cx.physical, self.surface)?;
@@ -258,7 +268,7 @@ impl Presenter {
     /// from then on). False while the swapchain is (re)made: no frame now.
     pub fn begin_slot(&mut self, cx: &Context, window_size: (u32, u32)) -> Result<bool> {
         unsafe {
-            if self.extent.width == 0 || self.extent.height == 0 || self.swapchain == vk::SwapchainKHR::null() || self.images.is_empty() {
+            if self.stale || self.extent.width == 0 || self.extent.height == 0 || self.swapchain == vk::SwapchainKHR::null() || self.images.is_empty() {
                 self.create_swapchain(cx, window_size)?;
                 return Ok(false);
             }
@@ -275,7 +285,11 @@ impl Presenter {
         unsafe {
             let slot = self.frames % N;
             let image = match self.swapchain_loader.acquire_next_image(self.swapchain, u64::MAX, self.image_available[slot], vk::Fence::null()) {
-                Ok((i, _suboptimal)) => i,
+                Ok((i, suboptimal)) => {
+                    // still presentable: this frame goes out, the next one gets a new swapchain
+                    self.stale |= suboptimal;
+                    i
+                }
                 Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
                     self.create_swapchain(cx, window_size)?;
                     return Ok(None);
@@ -352,8 +366,14 @@ impl Presenter {
             let swapchains = [self.swapchain];
             let indices = [frame.image];
             match self.swapchain_loader.queue_present(cx.queue, &vk::PresentInfoKHR::default().wait_semaphores(&signal).swapchains(&swapchains).image_indices(&indices)) {
-                Ok(suboptimal) => Ok(!suboptimal),
-                Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => Ok(false),
+                Ok(suboptimal) => {
+                    self.stale |= suboptimal;
+                    Ok(!suboptimal)
+                }
+                Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
+                    self.stale = true;
+                    Ok(false)
+                }
                 Err(e) => Err(e.into()),
             }
         }

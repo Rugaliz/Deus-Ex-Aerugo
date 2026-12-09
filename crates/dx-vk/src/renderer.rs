@@ -1297,7 +1297,7 @@ impl Renderer {
     pub fn begin_window_frame(&mut self, view: &mut MapView, actors: &[ActorDraw], window_size: (u32, u32)) -> Result<bool> {
         let mut presenter = self.presenter.take().expect("attach_window first");
         let result = (|| {
-            if window_size != (presenter.extent.width, presenter.extent.height) {
+            if window_size != presenter.requested {
                 presenter.resize(&self.cx, window_size)?;
             }
             if !presenter.begin_slot(&self.cx, window_size)? {
