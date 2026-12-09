@@ -847,8 +847,13 @@ mod version_tests {
 
     #[test]
     fn every_version_up_to_this_one_reads_and_a_newer_one_says_so() {
-        let bytes = Snapshot { map: "Test".into(), ..Default::default() }.encode();
+        // the smallest valid snapshot: the player is its one object
+        let player = SavedObject { class: "Engine.PlayerPawn".into(), level_path: None, data: Vec::new(), strings: Vec::new(), state: None, exec: None, latent: None, disabled: Vec::new() };
+        let bytes = Snapshot { map: "Test".into(), objects: vec![player], ..Default::default() }.encode();
         assert_eq!(Snapshot::decode(&bytes).unwrap().map, "Test");
+        // its player index out of range: refused as damaged
+        let lost = Snapshot { map: "Test".into(), player: 1, ..Snapshot::decode(&bytes).unwrap() }.encode();
+        assert!(Snapshot::decode(&lost).unwrap_err().to_string().contains("damaged"));
         let mut newer = bytes.clone();
         newer[8..12].copy_from_slice(&(VERSION + 1).to_le_bytes());
         let e = Snapshot::decode(&newer).unwrap_err().to_string();
