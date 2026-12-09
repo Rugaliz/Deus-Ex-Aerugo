@@ -139,12 +139,32 @@ impl Vm {
         done
     }
 
-    /// A saved game's picture as a texture (`None` without one).
+    /// A saved game's picture as a texture (`None` without one). One texture per file: asked again for an unchanged
+    /// file, the same one (each listing of the slots made new ones, kept for the rest of the run with their GPU
+    /// copies); a file written since is read into the same texture as a new version.
     pub fn load_save_snapshot(&mut self, file: &std::path::Path) -> Option<u32> {
+        let meta = std::fs::metadata(file).ok()?;
+        let stamp = (meta.modified().ok(), meta.len());
+        if let Some(&(time, len, id)) = self.save_snapshots.get(file) {
+            if (time, len) == stamp && self.runtime_textures.contains_key(&id) {
+                return Some(id);
+            }
+        }
         let t = RuntimeTexture::decode(&std::fs::read(file).ok()?)?;
-        self.runtime_serial += 1;
-        let id = self.reg.obj_id(&format!("Transient.Snapshot{}", self.runtime_serial)).0;
-        self.runtime_textures.insert(id, t);
+        let id = match self.save_snapshots.get(file).map(|e| e.2).filter(|id| self.runtime_textures.contains_key(id)) {
+            Some(id) => {
+                let version = self.runtime_textures[&id].version + 1;
+                self.runtime_textures.insert(id, RuntimeTexture { version, ..t });
+                id
+            }
+            None => {
+                self.runtime_serial += 1;
+                let id = self.reg.obj_id(&format!("Transient.Snapshot{}", self.runtime_serial)).0;
+                self.runtime_textures.insert(id, t);
+                id
+            }
+        };
+        self.save_snapshots.insert(file.to_path_buf(), (stamp.0, stamp.1, id));
         Some(id)
     }
 }

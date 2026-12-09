@@ -440,6 +440,9 @@ pub struct Vm {
     pub canvas_list: Vec<ui::gc::DrawCmd>,
     /// Textures made at run time (snapshots), by object id.
     pub runtime_textures: ue_registry::FxHashMap<u32, snapshot::RuntimeTexture>,
+    /// Saved games' pictures already made into textures, by file (with its time and size when read): the Load/Save
+    /// screens ask for every slot's picture each time they list the slots.
+    pub save_snapshots: HashMap<std::path::PathBuf, (Option<std::time::SystemTime>, u64, u32)>,
     /// Snapshots the host is to take from the last frame drawn.
     /// Window classes the port creates in place of the game's (`NewChild`), by class object: set by
     /// `apply_port_menus` (`CreditsWindow` -> `AerugoCreditsWindow`).
@@ -553,6 +556,7 @@ impl Vm {
             canvas_frame: Default::default(),
             canvas_list: Vec::new(),
             runtime_textures: Default::default(),
+            save_snapshots: HashMap::new(),
             snapshot_requests: Vec::new(),
             window_substitutes: Default::default(),
             runtime_serial: 0,

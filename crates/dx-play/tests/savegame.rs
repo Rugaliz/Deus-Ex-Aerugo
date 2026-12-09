@@ -579,3 +579,29 @@ fn a_damaged_save_does_not_crash_the_game() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A saved game's picture becomes one texture, however often the Load/Save screens list the slots; a picture written
+/// again is read into the same texture as a new version.
+#[test]
+fn save_pictures_are_one_texture_each() {
+    let dir = temp_dir("save-pictures");
+    let Some(mut s) = new_game(&dir) else { return };
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("picture");
+    let made = s.vm.new_runtime_texture(16, 8);
+    std::fs::write(&file, s.vm.runtime_textures[&made].encode()).unwrap();
+    let count = s.vm.runtime_textures.len();
+    let first = s.vm.load_save_snapshot(&file).unwrap();
+    for _ in 0..20 {
+        assert_eq!(s.vm.load_save_snapshot(&file), Some(first));
+    }
+    assert_eq!(s.vm.runtime_textures.len(), count + 1, "one texture for the file");
+    // the slot saved again: a different picture (another size here), the same texture, a newer version
+    let version = s.vm.runtime_textures[&first].version;
+    let bigger = s.vm.new_runtime_texture(32, 16);
+    std::fs::write(&file, s.vm.runtime_textures[&bigger].encode()).unwrap();
+    assert_eq!(s.vm.load_save_snapshot(&file), Some(first));
+    assert_eq!(s.vm.runtime_textures[&first].usize, 32);
+    assert!(s.vm.runtime_textures[&first].version > version, "the GPU copy is renewed");
+    let _ = std::fs::remove_dir_all(&dir);
+}
