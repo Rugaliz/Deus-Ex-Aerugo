@@ -325,6 +325,20 @@ impl Snapshot {
         w.0
     }
 
+    /// A damaged or edited file is refused before anything changes (`decode` calls it; `restore_snapshot` again for
+    /// snapshots made in memory): every object index it holds must name one of its objects.
+    pub fn check(&self) -> Res<()> {
+        let n = self.objects.len();
+        let bad = self.player as usize >= n
+            || self.decals.iter().any(|d| d.0 as usize >= n)
+            || self.flag_stores.iter().any(|f| f.0 as usize >= n)
+            || self.callbacks.iter().any(|c| c.0 as usize >= n);
+        if bad {
+            return Err(VmError::Runtime("the saved game is damaged (an object index out of range)".into()));
+        }
+        Ok(())
+    }
+
     pub fn decode(bytes: &[u8]) -> Res<Snapshot> {
         let mut r = R(bytes, 0);
         if r.take(8)? != MAGIC {
@@ -407,6 +421,7 @@ impl Snapshot {
                 s.decal_surfs.push(entries);
             }
         }
+        s.check()?;
         Ok(s)
     }
 }
@@ -625,6 +640,7 @@ impl Vm {
     /// one goes on (a level of the mission entered again).
     pub fn restore_snapshot_opts(&mut self, snap: &Snapshot, with_rng: bool) -> Res<u32> {
         let rt = |s: String| VmError::Runtime(s);
+        snap.check()?;
         // ids of this session
         let names: Vec<u32> = snap.names.iter().map(|n| self.reg.names.intern(n)).collect();
         let game_now = self.game_keys();
@@ -661,6 +677,14 @@ impl Vm {
             let oi = ref_instance(r).unwrap();
             let class = self.objects[oi].class;
             let mut data = o.data.clone();
+            // the class's size now (a save from another version of a mod's class, or a cut file): the saved values
+            // that fit, the defaults after them
+            let now = &self.objects[oi].mem.data;
+            if data.len() < now.len() {
+                data.extend_from_slice(&now[data.len()..]);
+            } else {
+                data.truncate(now.len());
+            }
             let mut dec = |kind: Val, v: u32| -> u32 {
                 match kind {
                     Val::Name => names.get(v as usize).copied().unwrap_or(0),

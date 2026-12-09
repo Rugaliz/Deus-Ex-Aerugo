@@ -547,3 +547,35 @@ fn a_failed_or_interrupted_save_keeps_the_old_slot() {
     s.load_game(3).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A damaged save is refused or read as far as it goes, never a crash: an object index out of range is refused before
+/// the running game changes; objects' data cut short is read with the class defaults after the saved part.
+#[test]
+fn a_damaged_save_does_not_crash_the_game() {
+    let dir = temp_dir("damaged-save");
+    let Some(mut s) = new_game(&dir) else { return };
+    s.save_game(1, "good").unwrap();
+    let file = dir.join("Save0001/save.dxs");
+    let good = ue_vm::save::Snapshot::decode(&std::fs::read(&file).unwrap()).unwrap();
+
+    let mut bad = good.clone();
+    bad.callbacks.push((9_999_999, "Event".into(), "Callback".into(), String::new(), [false; 4]));
+    std::fs::write(&file, bad.encode()).unwrap();
+    let before = s.player_location();
+    let err = s.load_game(1).unwrap_err();
+    assert!(err.contains("damaged"), "{err}");
+    run(&mut s, 5);
+    assert_eq!(s.map_name, "01_NYC_UNATCOIsland", "the running game goes on");
+    assert!((s.player_location()[0] - before[0]).abs() < 50.0);
+
+    let mut cut = good.clone();
+    for o in cut.objects.iter_mut().filter(|o| o.data.len() > 64).take(50) {
+        o.data.truncate(o.data.len() / 2);
+    }
+    std::fs::write(&file, cut.encode()).unwrap();
+    // read as far as it goes: here the cut references leave the level without its game object, an error, not a panic
+    if let Err(e) = s.load_game(1) {
+        eprintln!("cut save: {e}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
