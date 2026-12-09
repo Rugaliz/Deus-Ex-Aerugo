@@ -52,6 +52,9 @@ struct Stack {
     /// The writable per-user layer (also the last element of `layers`).
     user: Ini,
     dirty: bool,
+    /// The user file exists but could not be read (no permission, an I/O error): it is never written, so the player's
+    /// settings in it are not replaced by this session's few changes.
+    keep: bool,
     /// The user layer's file name, as the logical name was first spelled (`DXProbe` -> `DXProbe.ini`).
     user_name: String,
 }
@@ -100,6 +103,35 @@ fn read_ini(path: &Path) -> Ini {
     std::fs::read(path).map(|b| Ini::parse(&decode(&b))).unwrap_or_default()
 }
 
+/// A user file: empty when there is none yet, `Err` when it exists but cannot be read.
+fn read_user_ini(path: &Path) -> std::io::Result<Ini> {
+    match std::fs::read(path) {
+        Ok(b) => Ok(Ini::parse(&decode(&b))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Ini::default()),
+        Err(e) => Err(e),
+    }
+}
+
+/// Writes `bytes` to `path` so that a crash or a full disk never leaves a cut file: a temporary file beside it, flushed
+/// to the disk, then renamed over the old one (the old file stays whole until the rename).
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".tmp");
+    let tmp = path.with_file_name(name);
+    let result = (|| {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
 impl Config {
     /// `system_dir` is the game's `System` folder (never written); `user_dir` the per-user directory for the port's own files.
     pub fn new(system_dir: &Path, user_dir: Option<&Path>) -> Config {
@@ -123,9 +155,18 @@ impl Config {
                 }
             }
         }
-        let user = self.user_dir.as_ref().map(|d| read_ini(&d.join(format!("{user_name}.ini")))).unwrap_or_default();
+        let (user, keep) = match self.user_dir.as_ref().map(|d| d.join(format!("{user_name}.ini"))) {
+            Some(path) => match read_user_ini(&path) {
+                Ok(ini) => (ini, false),
+                Err(e) => {
+                    eprintln!("config: cannot read {}: {e}; it is left as it is and this session's changes to it are not saved", path.display());
+                    (Ini::default(), true)
+                }
+            },
+            None => (Ini::default(), false),
+        };
         layers.push(user.clone());
-        self.stacks.insert(key, Stack { layers, user, dirty: false, user_name });
+        self.stacks.insert(key, Stack { layers, user, dirty: false, keep, user_name });
     }
 
     /// The value of `section`/`key` in the logical file, from the highest layer that has it. Quotes are kept.
@@ -188,12 +229,17 @@ impl Config {
         st.dirty = true;
     }
 
-    /// Writes the changed user layers to the user directory. Without one, nothing happens.
+    /// Writes the changed user layers to the user directory (`write_atomic`). Without one, nothing happens. A user file
+    /// that could not be read is never written. A failure is also logged (callers in the game do not stop for it).
     pub fn save(&mut self) -> std::io::Result<()> {
         let Some(dir) = self.user_dir.clone() else { return Ok(()) };
-        for st in self.stacks.values_mut().filter(|s| s.dirty) {
-            std::fs::create_dir_all(&dir)?;
-            std::fs::write(dir.join(format!("{}.ini", st.user_name)), st.user.to_text())?;
+        for st in self.stacks.values_mut().filter(|s| s.dirty && !s.keep) {
+            let path = dir.join(format!("{}.ini", st.user_name));
+            let r = std::fs::create_dir_all(&dir).and_then(|_| write_atomic(&path, st.user.to_text().as_bytes()));
+            if let Err(e) = r {
+                eprintln!("config: cannot write {}: {e}", path.display());
+                return Err(e);
+            }
             st.dirty = false;
         }
         Ok(())
@@ -324,6 +370,38 @@ mod tests {
         let mut c = Config::new(&sys, None);
         assert_eq!(c.language(), "int");
         assert_eq!(c.localized("Thing", "Cls", "B").as_deref(), Some("two"));
+    }
+
+    /// A user file that exists but cannot be read is left alone: changes are not written over it.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_user_file_is_never_overwritten() {
+        use std::os::unix::fs::PermissionsExt;
+        let sys = temp("sys-unreadable");
+        let usr = temp("usr-unreadable");
+        std::fs::write(sys.join("DefUser.ini"), "[A.B]\nx=1\n").unwrap();
+        let file = usr.join("User.ini");
+        std::fs::write(&file, "[A.B]\nx=5\nmany=settings\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o200)).unwrap();
+        // root reads anything: nothing to test there
+        if std::fs::read(&file).is_ok() {
+            return;
+        }
+        let mut c = Config::new(&sys, Some(&usr));
+        c.load("User");
+        c.set("User", "A.B", "x", "7");
+        assert_eq!(c.value("User", "A.B", "x").as_deref(), Some("7"), "the session still sees its change");
+        c.save().unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "[A.B]\nx=5\nmany=settings\n");
+        // a missing file is still created
+        std::fs::remove_file(&file).unwrap();
+        let mut c = Config::new(&sys, Some(&usr));
+        c.load("User");
+        c.set("User", "A.B", "x", "7");
+        c.save().unwrap();
+        assert!(std::fs::read_to_string(&file).unwrap().contains("x=7"));
+        assert!(!usr.join("User.ini.tmp").exists(), "no temporary file left");
     }
 }
 

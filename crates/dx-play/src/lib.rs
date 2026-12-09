@@ -317,8 +317,10 @@ impl Session {
         if changed {
             let b = self.shared_bindings.borrow().0.clone();
             if let Some(dir) = config_dir() {
-                let _ = std::fs::create_dir_all(&dir);
-                let _ = std::fs::write(dir.join("Input.ini"), b.to_ini());
+                let path = dir.join("Input.ini");
+                if let Err(e) = std::fs::create_dir_all(&dir).and_then(|_| ue_config::write_atomic(&path, b.to_ini().as_bytes())) {
+                    eprintln!("config: cannot write {}: {e}", path.display());
+                }
             }
             self.input.bindings = b;
         }
