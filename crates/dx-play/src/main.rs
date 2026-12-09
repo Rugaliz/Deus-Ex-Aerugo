@@ -528,7 +528,9 @@ fn run_window(session: &mut Session, map: &str, max_frames: Option<u64>) -> Resu
                 Event::Window { win_event: sdl3::event::WindowEvent::FocusLost, .. } => {
                     session.input.reset();
                     pad.focus_lost();
+                    session.focus_changed(false);
                 }
+                Event::Window { win_event: sdl3::event::WindowEvent::FocusGained, .. } => session.focus_changed(true),
                 e => {
                     pad.event(session, (W as f32 * 2.0, H as f32 * 2.0), &e);
                 }
@@ -666,7 +668,9 @@ fn run_window_vk(session: &mut Session, map: &str, max_frames: Option<u64>, wind
                 Event::Window { win_event: sdl3::event::WindowEvent::FocusLost, .. } => {
                     session.input.reset();
                     pad.focus_lost();
+                    session.focus_changed(false);
                 }
+                Event::Window { win_event: sdl3::event::WindowEvent::FocusGained, .. } => session.focus_changed(true),
                 e => {
                     let sz = window.size();
                     pad.event(session, (sz.0 as f32, sz.1 as f32), &e);

@@ -467,3 +467,33 @@ fn shots_of_the_hud_sizes() {
 }
 
 
+
+/// `PauseOnFocusLoss`: off (the original), losing the focus changes nothing; on, the game pauses as a menu pauses it and
+/// goes on when the focus comes back; a pause of the game's own (a menu) is left alone.
+#[test]
+fn losing_the_focus_pauses_only_with_the_option() {
+    let Some(mut s) = common::new_game(DT) else { return };
+    let set = |s: &mut Session, v: &str| {
+        let _ = s.vm.reg.config_value("Aerugo", "Aerugo.AerugoSettings", "PauseOnFocusLoss");
+        s.vm.reg.config.as_mut().unwrap().set("Aerugo", "Aerugo.AerugoSettings", "PauseOnFocusLoss", v);
+    };
+    s.focus_changed(false);
+    assert!(!s.vm.is_paused(), "off by default: the game runs on, as the original's");
+    s.focus_changed(true);
+
+    set(&mut s, "1");
+    s.focus_changed(false);
+    assert!(s.vm.is_paused(), "paused as a menu pauses (Level.Pauser)");
+    for _ in 0..30 {
+        s.step_bound(DT);
+    }
+    assert!(s.vm.is_paused(), "it stays paused while the window is away");
+    s.focus_changed(true);
+    assert!(!s.vm.is_paused());
+
+    // paused by the game itself: the focus coming back does not unpause it
+    s.vm.call_by_name(s.player, "SetPause", vec![Value::Bool(true)]).unwrap();
+    s.focus_changed(false);
+    s.focus_changed(true);
+    assert!(s.vm.is_paused(), "the game's own pause stays");
+}

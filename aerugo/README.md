@@ -25,6 +25,7 @@ copy the new `System/Aerugo.u` here.
 | `WideView` | the field of view on wide screens: 0 as the original (the angle spans the whole screen width), 1 wider (the angle is for a 4:3 picture and wider screens see more at the sides, "Hor+") | 0 |
 | `Bloom` | a soft glow around the brightest parts of the picture (lamps, light strips): 0 off, as the original; 1 subtle | 0 |
 | `HUDScale` | the size of the HUD in percent of the size the game picks for the screen (its whole UI multiplier), 50 to 100; the HUD stays anchored to the screen's edges. The Game Options slider shows the HUD over the paused game while it moves | 100 |
+| `PauseOnFocusLoss` | 1: the game pauses while its window does not have the focus (Alt+Tab) and goes on when it is back; 0 as the original (the game runs on). Read by the port from the ini only (no menu row yet) | 0 |
 | `MaxDecals` | how many of the newest decals (blood, bullet holes, scorch marks) stay out of sight; older ones go as in the original (unseen for a second, some 20 s after they appeared); 0 as the original | 1000 |
 
 Menu choices (`MenuChoice_Aerugo*`): vertical sync, frame rate limit, mouse DPI, output rate, loudness, a mouse sensitivity

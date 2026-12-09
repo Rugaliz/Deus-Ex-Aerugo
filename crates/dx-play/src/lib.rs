@@ -111,6 +111,8 @@ pub struct Session {
     pub max_decals: usize,
     /// The decals in the order they appeared (for `max_decals`).
     decal_order: Vec<u32>,
+    /// The game was paused by `focus_changed` (and is unpaused when the window has the focus again).
+    focus_paused: bool,
     /// The last frame's preparation phases (`prepare_vk_frame`), in milliseconds.
     prep_ms: Vec<(&'static str, f64)>,
     /// Mesh actors' world bounding boxes during one visibility pass (`compute_visibility` empties it).
@@ -238,6 +240,29 @@ struct MoverBrush {
 }
 
 impl Session {
+    /// The window lost (`false`) or got back (`true`) the keyboard focus. With the Aerugo option `PauseOnFocusLoss`
+    /// (`[Aerugo.AerugoSettings]` in `Aerugo.ini`, 0 by default) the game pauses as a menu pauses it (the player's
+    /// `SetPause`) and goes on when the focus comes back, unless something else paused it. The original runs on: its
+    /// window driver sends `SETPAUSE 1` on `WM_KILLFOCUS` (WinDrv `ViewportWndProc`), which no exec function answers.
+    pub fn focus_changed(&mut self, focused: bool) {
+        if focused {
+            if std::mem::take(&mut self.focus_paused) && self.player != 0 && self.vm.is_live(self.player) {
+                let _ = self.vm.call_by_name(self.player, "SetPause", vec![Value::Bool(false)]);
+            }
+            return;
+        }
+        let on = self.vm.reg.config_value("Aerugo", "Aerugo.AerugoSettings", "PauseOnFocusLoss").is_some_and(|v| {
+            let v = v.trim();
+            v == "1" || v.eq_ignore_ascii_case("true")
+        });
+        if on && self.player != 0 && self.vm.is_live(self.player) && !self.vm.is_paused() {
+            let _ = self.vm.call_by_name(self.player, "SetPause", vec![Value::Bool(true)]);
+            self.focus_paused = self.vm.is_paused();
+        }
+    }
+}
+
+impl Session {
     /// Loads the map into the VM (running its start-up events) and drops the player at the first `PlayerStart`.
     pub fn open(game: &Path, map: &str) -> Result<Session, String> {
         let mut reg = Registry::load_game(game).map_err(|e| e.to_string())?;
@@ -262,7 +287,7 @@ impl Session {
         let rot = view.find_actor("PlayerStart").map(|(_, r)| r).unwrap_or([0.0; 3]);
         let player = vm.login_player("JCDentonMale").map_err(|e| e.to_string())?;
         vm.save_dir = Session::default_save_dir();
-        let mut s = Session { current_levels: Default::default(), vm, view, player, pitch: 0, yaw: rot[1] as i32, issues: load.issues, frames: 0, fov: 90.0, show_markers: false, draw_meshes: true, draw_sprites: true, show_ui: true, quit: false, meshes_drawn: 0, map_pkg: pi, lightmaps: true, brightness: 0.6, world_lighting: None, prev_use: false, input: dx_input::InputProcessor::new(load_bindings()), game: game.to_path_buf(), audio: None, map_name: map.to_string(), map_changed: false, shared_bindings: Default::default(), display: Default::default(), view_rect: None, clock: Default::default(), calc_view: None, vis_flags: None, brush_tracker: None, brush_polys: Default::default(), vis_movers: true, brush_tracker_synced: 0, render_bounds: None, brush_exports: Default::default(), static_subtree_bounds: None, vol_index: None, vis_cache: None, vis_cam: None, vis_size: (800, 600), world_light: None, wants_world_light: false, fog_skip: false, light_frame: 0, light_time: 0.0, light_step: 0, canvas: 0, third_person: Vec::new(), anim_surfs: None, anim_frames: Default::default(), coronas: [(0, 0.0); corona::MAX_CORONAS], corona_time: None, subview_vis: Vec::new(), subview_coronas: Vec::new(), subview_frames: Vec::new(), surface_details: Default::default(), draw_this_step: true, ui_mouse_last: None, console_time: None, mouse_turns_view: true, runtime_published: Default::default(), prep_ms: Vec::new(), vis_boxes: Default::default(), vis_cands: None, step_vis: None, vis_reuse: false, mouse_scale: 0.5, brightness_fixed: false, settings_quality: false, vk_quality: None, max_decals: 0, decal_order: Vec::new() };
+        let mut s = Session { current_levels: Default::default(), vm, view, player, pitch: 0, yaw: rot[1] as i32, issues: load.issues, frames: 0, fov: 90.0, show_markers: false, draw_meshes: true, draw_sprites: true, show_ui: true, quit: false, meshes_drawn: 0, map_pkg: pi, lightmaps: true, brightness: 0.6, world_lighting: None, prev_use: false, input: dx_input::InputProcessor::new(load_bindings()), game: game.to_path_buf(), audio: None, map_name: map.to_string(), map_changed: false, shared_bindings: Default::default(), display: Default::default(), view_rect: None, clock: Default::default(), calc_view: None, vis_flags: None, brush_tracker: None, brush_polys: Default::default(), vis_movers: true, brush_tracker_synced: 0, render_bounds: None, brush_exports: Default::default(), static_subtree_bounds: None, vol_index: None, vis_cache: None, vis_cam: None, vis_size: (800, 600), world_light: None, wants_world_light: false, fog_skip: false, light_frame: 0, light_time: 0.0, light_step: 0, canvas: 0, third_person: Vec::new(), anim_surfs: None, anim_frames: Default::default(), coronas: [(0, 0.0); corona::MAX_CORONAS], corona_time: None, subview_vis: Vec::new(), subview_coronas: Vec::new(), subview_frames: Vec::new(), surface_details: Default::default(), draw_this_step: true, ui_mouse_last: None, console_time: None, mouse_turns_view: true, runtime_published: Default::default(), prep_ms: Vec::new(), vis_boxes: Default::default(), vis_cands: None, step_vis: None, vis_reuse: false, mouse_scale: 0.5, brightness_fixed: false, settings_quality: false, vk_quality: None, max_decals: 0, decal_order: Vec::new(), focus_paused: false };
         s.shade_filled_faces();
         s.install_key_commands();
         s.apply_yaw();
