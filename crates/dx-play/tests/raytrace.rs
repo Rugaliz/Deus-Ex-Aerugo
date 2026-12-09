@@ -7,6 +7,14 @@ use ue_vm::Value;
 
 const DT: f32 = 1.0 / 30.0;
 
+/// The tests set `DX_QUALITY`, which is process-wide: they take turns (run in parallel, one drew with the other's
+/// options).
+static QUALITY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn take_turn() -> std::sync::MutexGuard<'static, ()> {
+    QUALITY.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn shots() -> PathBuf {
     std::env::var_os("DX_SHOTS").map(PathBuf::from).unwrap_or_else(std::env::temp_dir)
 }
@@ -56,6 +64,7 @@ fn picture(s: &mut Session, r: &mut Option<dx_vk::renderer::Renderer>, q: &str) 
 
 #[test]
 fn objects_cast_ray_traced_shadows_on_the_floor() {
+    let _turn = take_turn();
     let Some(mut s) = hall_with_a_crate() else { return };
     let mut r = None;
     let Some(off) = picture(&mut s, &mut r, "0,1,0,0,0,0,0") else { return };
@@ -88,6 +97,7 @@ fn objects_cast_ray_traced_shadows_on_the_floor() {
 /// parts of him (his own arms included) and contact shadows darken him; nothing gets brighter.
 #[test]
 fn characters_get_ray_traced_shadows() {
+    let _turn = take_turn();
     let Some(g) = std::env::var_os("DEUSEX_DIR").map(PathBuf::from) else { return };
     let mut s = Session::open(&g, "01_NYC_UNATCOIsland").unwrap();
     let pc = s.vm.reg.class_by_name("PaulDenton").unwrap();
