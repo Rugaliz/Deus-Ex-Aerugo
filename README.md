@@ -161,7 +161,8 @@ uninstall, delete the file you copied, and that folder if you want your saves go
 before): please attach them to bug reports. After a crash, attach `deusex.previous.log` if you started the game again.
 
 Extras, from a command prompt in the game folder: `deus_ex_aerugo --windowed` plays in a window, `deus_ex_aerugo --size 1920x1080`
-sets its size, and `deus_ex_aerugo --import-save "Save/Save0001/<map>.dxs"` continues a game saved by the original.
+sets its size, `--no-logo` skips the opening logo, `--load 12` starts in your saved game 12, `--no-audio` plays without
+sound, and `deus_ex_aerugo --import-save "Save/Save0001/<map>.dxs"` continues a game saved by the original.
 
 ## Mods
 

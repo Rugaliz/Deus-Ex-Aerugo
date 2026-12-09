@@ -314,9 +314,10 @@ fn main() {
         if path.exists() {
             return eprintln!("{} exists already", path.display());
         }
-        std::fs::create_dir_all(&dir).expect("create the configuration directory");
-        std::fs::write(&path, dx_play::dx_input::DEFAULT_INI).expect("write the bindings");
-        return println!("wrote {}", path.display());
+        return match std::fs::create_dir_all(&dir).and_then(|_| ue_config::write_atomic(&path, dx_play::dx_input::DEFAULT_INI.as_bytes())) {
+            Ok(()) => println!("wrote {}", path.display()),
+            Err(e) => eprintln!("cannot write {}: {e}", path.display()),
+        };
     }
     // `deus_ex_aerugo [<game-dir>] [<Map>]`: dropped into the game folder it needs no arguments (it starts on the menu map `DX`)
     let is_game = |p: &str| Path::new(p).join("System").is_dir();
@@ -332,7 +333,7 @@ fn main() {
         None => (here(), "DX".to_string()),
     };
     if !is_game(&game) {
-        fatal("usage: deus_ex_aerugo [<game-dir>] [<Map>] [--headless] [--frames N] [--shot out.png] [--soft] [--import-save <file.dxs>]\nrun it inside the Deus Ex folder (the one with System/ and Maps/) or pass that folder", 2);
+        fatal("usage: deus_ex_aerugo [<game-dir>] [<Map>] [--windowed] [--size WxH] [--no-logo] [--load N] [--no-audio] [--import-save <file.dxs>]\n       development: [--headless] [--frames N] [--shot out.png] [--bench] [--exec \"Command\"]\nrun it inside the Deus Ex folder (the one with System/ and Maps/) or pass that folder", 2);
     }
     let (game, map) = (&game, &map);
     let flag = |f: &str| args.iter().any(|a| a == f);

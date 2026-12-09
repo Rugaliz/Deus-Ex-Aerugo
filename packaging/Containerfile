@@ -1,5 +1,6 @@
-# Build environment for the release archives (scripts/release.sh): Ubuntu 22.04, so the Linux executable runs on
-# glibc 2.35 and newer (Ubuntu 22.04+, Debian 12+, Fedora 36+, current Arch, SteamOS 3), plus MinGW-w64 for the
+# Build environment for the release archives (scripts/release.sh): Ubuntu 22.04 (glibc 2.35); the Linux executable
+# uses symbols up to GLIBC_2.34 (1.1.0: objdump -T), so it runs on glibc 2.34 and newer (Ubuntu 22.04+, Debian 12+,
+# Fedora 35+, current Arch, SteamOS 3), plus MinGW-w64 for the
 # Windows executable; shaders compile with glslang + SPIRV-Tools (22.04 has no glslc). SDL3 is built from source (the sdl3 crate's vendored copy) and linked into both.
 FROM docker.io/library/ubuntu:22.04
 
