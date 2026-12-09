@@ -23,12 +23,16 @@ use std::time::{Duration, Instant};
 const W: u32 = 640;
 const H: u32 = 360;
 
-/// Reports an error that ends the run: on the console, and on Windows also in a message box (a game started from the
-/// file manager has no console to show it).
+/// Reports an error that ends the run: on the console, and in a message box (a game started from the file manager,
+/// Steam or a desktop entry has no console to show it). On Linux the box is left out when a terminal shows the message
+/// already and for `--headless` runs (scripts and tests: a modal box would hold them).
 fn fatal(msg: &str, code: i32) -> ! {
     eprintln!("{msg}");
     #[cfg(windows)]
-    {
+    let dialog = true;
+    #[cfg(not(windows))]
+    let dialog = !unix_log::stderr_is_terminal() && !std::env::args().any(|a| a == "--headless");
+    if dialog {
         let _ = sdl3::messagebox::show_simple_message_box(sdl3::messagebox::MessageBoxFlag::ERROR, "Deus Ex", msg, None);
     }
     #[cfg(unix)]
@@ -119,6 +123,12 @@ mod unix_log {
         fn drop(&mut self) {
             finish();
         }
+    }
+
+    /// Whether the run's own stderr (before the log's pipe took its place) is a terminal.
+    pub fn stderr_is_terminal() -> bool {
+        // SAFETY: isatty only reads the descriptor's kind; a closed descriptor answers 0
+        unsafe { libc::isatty(TERM_FD.load(Ordering::SeqCst)) == 1 }
     }
 
     /// Puts the terminal's descriptors back (closing the pipes) and waits until everything written reached the log.
