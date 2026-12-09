@@ -118,6 +118,9 @@ struct Image {
 }
 
 pub struct RtPost {
+    /// Recording the ray-traced frame failed once (its buffers could not grow: video memory ran out): the passes stay
+    /// off for the rest of the run instead of the error ending it.
+    pub(crate) failed: bool,
     /// Trace, blur, apply, distance.
     set_layouts: [vk::DescriptorSetLayout; 4],
     pool: vk::DescriptorPool,
@@ -254,7 +257,7 @@ impl RtPost {
                     .address_mode_w(vk::SamplerAddressMode::CLAMP_TO_EDGE),
                 None,
             )?;
-            Ok(Some(RtPost { set_layouts, pool, sets, layouts, pipelines, sampler, images: None, casters: [const { None }; N], masked_faces: Default::default(), mesh_first: Default::default(), mask_info: Default::default(), mask_bits: Default::default(), mask_version: None, caster_count: 0, slot: 0 }))
+            Ok(Some(RtPost { failed: false, set_layouts, pool, sets, layouts, pipelines, sampler, images: None, casters: [const { None }; N], masked_faces: Default::default(), mesh_first: Default::default(), mask_info: Default::default(), mask_bits: Default::default(), mask_version: None, caster_count: 0, slot: 0 }))
         }
     }
 

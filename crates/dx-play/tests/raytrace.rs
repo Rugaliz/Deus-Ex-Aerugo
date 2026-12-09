@@ -144,3 +144,27 @@ fn characters_get_ray_traced_shadows() {
     assert!(lighter < darker / 20, "{lighter}");
     r.take().unwrap().destroy();
 }
+
+/// A ray-traced frame that cannot be recorded (a buffer that cannot grow: `DX_RT_FAIL` stands in) turns the passes off
+/// for the run; the frame and the ones after it are drawn without them, as with the options off, instead of the error
+/// ending the game.
+#[test]
+fn a_failed_ray_traced_frame_turns_the_passes_off() {
+    let _turn = take_turn();
+    let Some(mut s) = hall_with_a_crate() else { return };
+    let mut r = None;
+    let Some(off) = picture(&mut s, &mut r, "0,1,0,0,0,0,0") else { return };
+    if !r.as_ref().is_some_and(|r: &dx_vk::renderer::Renderer| r.cx.rt.is_some()) {
+        eprintln!("no ray queries on this device");
+        return;
+    }
+    std::env::set_var("DX_RT_FAIL", "1");
+    let failed = picture(&mut s, &mut r, "0,1,0,0,0,1,1");
+    std::env::remove_var("DX_RT_FAIL");
+    let failed = failed.expect("the frame is drawn");
+    assert!(r.as_ref().unwrap().rt_failed());
+    let after = picture(&mut s, &mut r, "0,1,0,0,0,1,1").expect("and the next ones");
+    assert_eq!(failed.rgba, off.rgba, "drawn as without ray tracing");
+    assert_eq!(after.rgba, off.rgba, "the passes stay off");
+    r.take().unwrap().destroy();
+}

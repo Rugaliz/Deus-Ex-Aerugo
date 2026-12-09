@@ -1318,6 +1318,11 @@ impl Renderer {
     /// The second half of `render_present` (after `begin_window_frame`), which needs nothing of the map: the next
     /// swapchain image (VSync waits here), the frame recorded, submitted and presented. Can run on a thread of its own
     /// (`render_thread`). False when the swapchain was out of date (made anew; no frame).
+    /// Recording the ray-traced passes failed and they are off for the rest of the run (`record_rt`).
+    pub fn rt_failed(&self) -> bool {
+        self.rt.as_ref().is_some_and(|(_, post)| post.failed)
+    }
+
     pub fn finish_window_frame(&mut self, cam: &Camera, actors: &[ActorDraw], brightness: f32, crosshair: bool, window_size: (u32, u32)) -> Result<bool> {
         let mut presenter = self.presenter.take().expect("attach_window first");
         let result = (|| {
@@ -1456,11 +1461,35 @@ fn shadow_lamps(usable: &[(f32, usize)]) -> Vec<(usize, f32)> {
     out
 }
 
+/// `record_rt_frame`, which never fails the frame: an error (a buffer that cannot grow) is logged and turns the
+/// ray-traced passes off for the rest of the run (`RtPost::failed`); the frame is drawn without them. Its buffers stay
+/// alive (commands recorded before the error may use them).
+#[allow(clippy::too_many_arguments)]
+fn record_rt(cx: &Context, rt: &mut Option<(Vec<crate::rt::RtFrame>, crate::rt_post::RtPost)>, world: &World, movers: &HashMap<usize, World>, placed: &[(usize, Placement)], actors_gpu: &ActorRenderer, actors: &[ActorDraw], eye: [f32; 3], cb: vk::CommandBuffer) -> Result<bool> {
+    if rt.as_ref().is_none_or(|(_, post)| post.failed) {
+        return Ok(false);
+    }
+    match record_rt_frame(cx, rt, world, movers, placed, actors_gpu, actors, eye, cb) {
+        Ok(b) => Ok(b),
+        Err(e) => {
+            eprintln!("ray-traced shadows and ambient occlusion turned off for this run: {e}");
+            if let Some((_, post)) = rt.as_mut() {
+                post.failed = true;
+            }
+            Ok(false)
+        }
+    }
+}
+
 /// This frame's ray tracing (before the scene's rendering starts): the meshes drawn as light blockers, the movers where
 /// they stand and the world into the structures; the casters for the screen passes. Returns whether there is
 /// something to trace against.
 #[allow(clippy::too_many_arguments)]
-fn record_rt(cx: &Context, rt: &mut Option<(Vec<crate::rt::RtFrame>, crate::rt_post::RtPost)>, world: &World, movers: &HashMap<usize, World>, placed: &[(usize, Placement)], actors_gpu: &ActorRenderer, actors: &[ActorDraw], eye: [f32; 3], cb: vk::CommandBuffer) -> Result<bool> {
+fn record_rt_frame(cx: &Context, rt: &mut Option<(Vec<crate::rt::RtFrame>, crate::rt_post::RtPost)>, world: &World, movers: &HashMap<usize, World>, placed: &[(usize, Placement)], actors_gpu: &ActorRenderer, actors: &[ActorDraw], eye: [f32; 3], cb: vk::CommandBuffer) -> Result<bool> {
+    // `DX_RT_FAIL`: fail as a buffer that cannot grow would (tests of the fallback)
+    if std::env::var_os("DX_RT_FAIL").is_some() {
+        return Err(crate::Error("DX_RT_FAIL: a ray-tracing buffer could not grow".into()));
+    }
     let Some((frames, post)) = rt.as_mut() else { return Ok(false) };
     let frame = &mut frames[cx.frame_slot()];
     // each mesh two geometries (opaque faces, alpha-tested ones); its bounds and its lights make its casters
