@@ -718,7 +718,13 @@ fn run_window_vk(session: &mut Session, map: &str, max_frames: Option<u64>, wind
         if session.take_map_changed() {
             session.reload_vk_world(&mut *rt.renderer()?)?;
         }
-        session.render_vk_window_thread(&mut rt, window.size_in_pixels())?;
+        if window.is_minimized() || window.size_in_pixels().0 == 0 || window.size_in_pixels().1 == 0 {
+            // nothing to show: the game runs on, without drawing (no swapchain to make for a zero-sized window) and
+            // without spinning a core
+            std::thread::sleep(Duration::from_millis(16));
+        } else {
+            session.render_vk_window_thread(&mut rt, window.size_in_pixels())?;
+        }
         frames_since += 1;
         // settings the menus change while playing (a few times a second)
         if settings_at.elapsed() > Duration::from_millis(250) {
