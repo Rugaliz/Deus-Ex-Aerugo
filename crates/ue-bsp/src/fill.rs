@@ -393,13 +393,13 @@ pub fn find_missing_faces(m: &Model, rules: &FillRules) -> Vec<MissingFace> {
                         let qc = q.iter().fold([0.0; 3], |a, x| [a[0] + x[0], a[1] + x[1], a[2] + x[2]]).map(|x| x / q.len() as f64);
                         (j, len(sub(qc, centre)))
                     })
-                    .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap());
+                    .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
                 let model_node = own.map(|x| x.0).or_else(|| {
                     models
                         .iter()
                         .filter(|(_, _, _, n)| (n[2].abs() > 0.7) == level)
                         .map(|&(j, c, r, _)| (j, (len(sub(c, centre)) - r - reach).max(0.0)))
-                        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+                        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
                         .map(|x| x.0)
                 });
                 found.push(MissingFace { points: p.iter().map(|q| q.map(|x| x as f32)).collect(), plane: pk, zone, leaf, node: i, model_node });
