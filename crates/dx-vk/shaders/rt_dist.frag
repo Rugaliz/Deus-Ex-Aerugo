@@ -14,5 +14,5 @@ void main() {
     float depth = texelFetch(depth_tex, px, 0).r;
     uint st = texelFetch(stencil_tex, px, 0).r;
     bool opening = (st & 0x80u) != 0u || (st & 0x3Fu) != 0u;
-    out_dist = depth >= 1.0 || opening ? 1e6 : length(world_at(px, depth) - pc.eye.xyz);
+    out_dist = depth >= 1.0 || opening ? 1e6 : length(view_at(px, depth));
 }

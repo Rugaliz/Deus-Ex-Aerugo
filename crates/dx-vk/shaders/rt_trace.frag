@@ -98,21 +98,22 @@ void main() {
         out_v = vec2(1.0, 1e6);
         return;
     }
-    vec3 p = world_at(px, depth);
-    float dist = length(p - pc.eye.xyz);
+    vec3 rp = view_at(px, depth);
+    vec3 p = pc.eye.xyz + rp;
+    float dist = length(rp);
     // the normal from the neighbours' positions (the nearer of the two sides, across edges)
     ivec2 size = ivec2(pc.params.zw);
     vec3 dx = vec3(0.0), dy = vec3(0.0);
     for (int s = -1; s <= 1; s += 2) {
         ivec2 qx = clamp(px + ivec2(s, 0), ivec2(0), size - 1), qy = clamp(px + ivec2(0, s), ivec2(0), size - 1);
-        vec3 ex = (world_at(qx, texelFetch(depth_tex, qx, 0).r) - p) * float(s);
-        vec3 ey = (world_at(qy, texelFetch(depth_tex, qy, 0).r) - p) * float(s);
+        vec3 ex = (view_at(qx, texelFetch(depth_tex, qx, 0).r) - rp) * float(s);
+        vec3 ey = (view_at(qy, texelFetch(depth_tex, qy, 0).r) - rp) * float(s);
         if (s < 0 || dot(ex, ex) < dot(dx, dx)) dx = ex;
         if (s < 0 || dot(ey, ey) < dot(dy, dy)) dy = ey;
     }
     vec3 n = cross(dx, dy);
     n = dot(n, n) > 1e-12 ? normalize(n) : vec3(0.0, 0.0, 1.0);
-    if (dot(n, pc.eye.xyz - p) < 0.0) n = -n;
+    if (dot(n, -rp) < 0.0) n = -n;
     vec3 o = p + n * 1.0;
     float turn = 6.2831853 * noise_at(vec2(px));
 

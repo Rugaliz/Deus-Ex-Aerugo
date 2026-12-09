@@ -8,11 +8,13 @@ layout(push_constant) uniform Push {
     uvec4 params; // x: casters, y: 1 shadows + 2 ambient occlusion, z, w: the target's size
 } pc;
 
-// The world position of full-size pixel `px` whose depth is `depth` (the view is flipped: +y is up).
-vec3 world_at(ivec2 px, float depth) {
+// Where full-size pixel `px` whose depth is `depth` is, relative to the eye (the view is flipped: +y is up). Kept
+// relative: world positions some 10000 units out lose about 0.001 units in f32, and the normals are made from the
+// differences of neighbouring pixels' positions (speckled shadows and occlusion far away when taken from world ones).
+vec3 view_at(ivec2 px, float depth) {
     vec2 ndc = vec2(((float(px.x) + 0.5 - pc.rect.x) / pc.rect.z) * 2.0 - 1.0, 1.0 - ((float(px.y) + 0.5 - pc.rect.y) / pc.rect.w) * 2.0);
     float z = pc.eye.w / (pc.fwd.w - depth);
-    return pc.eye.xyz + pc.fwd.xyz * z + pc.right.xyz * (ndc.x * z) + pc.up.xyz * (ndc.y * z);
+    return pc.fwd.xyz * z + pc.right.xyz * (ndc.x * z) + pc.up.xyz * (ndc.y * z);
 }
 
 float noise_at(vec2 px) {
