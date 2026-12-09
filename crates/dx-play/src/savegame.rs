@@ -18,6 +18,29 @@ impl Session {
         // the count of saves of this game goes into the file
         let count = self.vm.get_prop(self.player, "saveCount", 0).ok().and_then(|v| v.as_i32()).unwrap_or(0) + 1;
         let _ = self.vm.set_prop(self.player, "saveCount", 0, Value::Int(count));
+        let written = self.write_slot(&dir, &slot, count, description);
+        if written.is_err() {
+            // nothing was saved: the count stays as it was
+            let _ = self.vm.set_prop(self.player, "saveCount", 0, Value::Int(count - 1));
+        }
+        written?;
+        // `DDeusExGameEngine::SaveGame`: the saved game's picture (`SaveInfo.Snapshot`) unless the render device is
+        // OpenGL: the root's snapshot size set to 160 x 120, the greyscale picture of the frame on screen (written once
+        // the host has taken it)
+        let device = self.vm.reg.config_value("System", "Engine.Engine", "GameRenderDevice").unwrap_or_default();
+        let root = self.vm.ui_root(self.player);
+        if root != 0 && !device.trim().eq_ignore_ascii_case("OpenGLDrv.OpenGLRenderDevice") {
+            self.vm.set_snapshot_size(root, 160.0, 120.0);
+            self.vm.request_snapshot(root, Some(slot.join(ue_vm::snapshot::SAVE_FILE)));
+        }
+        Ok(index)
+    }
+
+    /// Writes the whole slot as `<slot>.new` (every file flushed to the disk), then swaps it in: the old slot is moved
+    /// to `<slot>.old`, the new one renamed into place, the old one removed. A save that fails or stops half way (a full
+    /// disk, a crash) leaves the old slot whole; `recover_save_dir` tidies up after a crash between the renames.
+    fn write_slot(&mut self, dir: &std::path::Path, slot: &std::path::Path, count: i32, description: &str) -> Result<(), String> {
+        ue_vm::save_dir::recover_save_dir(dir);
         // `DDeusExGameEngine::SaveCurrentLevel` (DeusEx 1000fac0) forces `CleanupDestroyed(1)` first: the running game
         // goes on without the references to destroyed actors
         self.vm.cleanup_destroyed(true);
@@ -32,32 +55,45 @@ impl Session {
             save_time: self.vm.get_prop(self.player, "saveTime", 0).ok().and_then(|v| v.as_f32()).unwrap_or(0.0) as i32,
             cheats: matches!(self.vm.get_prop(self.player, "bCheatsEnabled", 0), Ok(Value::Bool(true))),
         };
-        std::fs::create_dir_all(&slot).map_err(|e| e.to_string())?;
-        // written to a temporary name first so that a failed save never destroys the old one
-        let tmp = slot.join("save.dxs.tmp");
-        std::fs::write(&tmp, snap.encode()).map_err(|e| e.to_string())?;
-        std::fs::rename(&tmp, slot.join("save.dxs")).map_err(|e| e.to_string())?;
-        std::fs::write(slot.join("info.txt"), meta.to_text()).map_err(|e| e.to_string())?;
-        // the mission's levels left before (`SaveGame` copies the `Current` folder into the slot)
-        let current = slot.join("Current");
-        let _ = std::fs::remove_dir_all(&current);
-        if !self.current_levels.is_empty() {
-            std::fs::create_dir_all(&current).map_err(|e| e.to_string())?;
-            for (map, snap) in &self.current_levels {
-                std::fs::write(current.join(format!("{map}.dxs")), snap.encode()).map_err(|e| e.to_string())?;
+        let with_suffix = |s: &str| {
+            let mut n = slot.file_name().unwrap_or_default().to_os_string();
+            n.push(s);
+            slot.with_file_name(n)
+        };
+        let (new, old) = (with_suffix(".new"), with_suffix(".old"));
+        let err = |what: &std::path::Path, e: std::io::Error| format!("cannot save the game ({}): {e}", what.display());
+        let put = |path: std::path::PathBuf, bytes: &[u8]| -> Result<(), String> {
+            use std::io::Write;
+            let mut f = std::fs::File::create(&path).map_err(|e| err(&path, e))?;
+            f.write_all(bytes).and_then(|_| f.sync_all()).map_err(|e| err(&path, e))
+        };
+        let result = (|| {
+            let _ = std::fs::remove_dir_all(&new);
+            std::fs::create_dir_all(&new).map_err(|e| err(&new, e))?;
+            put(new.join("save.dxs"), &snap.encode())?;
+            put(new.join("info.txt"), meta.to_text().as_bytes())?;
+            // the mission's levels left before (`SaveGame` copies the `Current` folder into the slot)
+            if !self.current_levels.is_empty() {
+                let current = new.join("Current");
+                std::fs::create_dir_all(&current).map_err(|e| err(&current, e))?;
+                for (map, snap) in &self.current_levels {
+                    put(current.join(format!("{map}.dxs")), &snap.encode())?;
+                }
             }
+            // the swap; the slot's old picture goes with it (a new one is taken for this save)
+            if slot.exists() {
+                let _ = std::fs::remove_dir_all(&old);
+                std::fs::rename(slot, &old).map_err(|e| err(slot, e))?;
+            }
+            std::fs::rename(&new, slot).map_err(|e| err(slot, e))?;
+            let _ = std::fs::remove_dir_all(&old);
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_dir_all(&new);
+            ue_vm::save_dir::recover_save_dir(dir);
         }
-        // `DDeusExGameEngine::SaveGame`: the saved game's picture (`SaveInfo.Snapshot`) unless the render device is
-        // OpenGL: the root's snapshot size set to 160 x 120, the greyscale picture of the frame on screen (written once
-        // the host has taken it)
-        let _ = std::fs::remove_file(slot.join(ue_vm::snapshot::SAVE_FILE));
-        let device = self.vm.reg.config_value("System", "Engine.Engine", "GameRenderDevice").unwrap_or_default();
-        let root = self.vm.ui_root(self.player);
-        if root != 0 && !device.trim().eq_ignore_ascii_case("OpenGLDrv.OpenGLRenderDevice") {
-            self.vm.set_snapshot_size(root, 160.0, 120.0);
-            self.vm.request_snapshot(root, Some(slot.join(ue_vm::snapshot::SAVE_FILE)));
-        }
-        Ok(index)
+        result
     }
 
     fn level_info_text(&mut self, field: &str) -> String {
@@ -188,6 +224,9 @@ impl Session {
     pub(crate) fn perform_save_requests(&mut self) {
         if let Some((index, desc)) = self.vm.save_request.take() {
             if let Err(e) = self.save_game(index, &desc) {
+                // the player is told (the original said nothing; a save that silently failed was found out at the next load)
+                eprintln!("save: {e}");
+                let _ = self.vm.call_by_name(self.player, "ClientMessage", vec![Value::Str(format!("The game was NOT saved: {e}")), Value::Name(0)]);
                 self.issues.push(crate::LoadIssue { actor: self.player, class: "save".into(), event: "SaveGame".into(), error: e });
             }
         }

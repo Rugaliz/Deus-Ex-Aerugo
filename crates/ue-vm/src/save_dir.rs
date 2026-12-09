@@ -86,6 +86,30 @@ mod win {
     }
 }
 
+/// Puts the save folder right after a save that stopped half way (dx-play's `save_game` builds a slot as
+/// `<slot>.new` and swaps it in through `<slot>.old`): an unfinished `.new` is removed; an `.old` whose slot has no
+/// finished save goes back in place, else it is removed.
+pub fn recover_save_dir(dir: &std::path::Path) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("Save") && !name.starts_with("QuickSave") {
+            continue;
+        }
+        if name.ends_with(".new") {
+            let _ = std::fs::remove_dir_all(e.path());
+        } else if let Some(base) = name.strip_suffix(".old") {
+            let slot = dir.join(base);
+            if slot.join("save.dxs").exists() {
+                let _ = std::fs::remove_dir_all(e.path());
+            } else {
+                let _ = std::fs::remove_dir_all(&slot);
+                let _ = std::fs::rename(e.path(), &slot);
+            }
+        }
+    }
+}
+
 pub fn slot_name(index: i32) -> String {
     if index == -1 {
         "QuickSave".to_string()
@@ -195,6 +219,7 @@ impl Vm {
     /// The numbered saved games, oldest index first (the quick save is not among them).
     pub fn save_slots(&self) -> Vec<i32> {
         let Some(dir) = &self.save_dir else { return Vec::new() };
+        recover_save_dir(dir);
         let mut v: Vec<i32> = std::fs::read_dir(dir)
             .map(|rd| {
                 rd.flatten()

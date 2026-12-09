@@ -499,3 +499,51 @@ fn a_hidden_root_window_gets_one_step_per_frame() {
     s.vm.call_by_name(root, "Show", vec![]).unwrap();
     assert_eq!(s.advance(0.1), 6);
 }
+
+fn save_count(s: &mut Session) -> i32 {
+    s.vm.get_prop(s.player, "saveCount", 0).ok().and_then(|v| v.as_i32()).unwrap_or(-1)
+}
+
+/// A slot is built beside the old one and swapped in: saving over a slot leaves no temporary folders; a save that
+/// cannot be written leaves the old slot whole (and the save count as it was); a crash between the two renames is put
+/// right the next time the slots are listed.
+#[test]
+fn a_failed_or_interrupted_save_keeps_the_old_slot() {
+    let dir = temp_dir("atomic-slot");
+    let Some(mut s) = new_game(&dir) else { return };
+    assert_eq!(s.save_game(3, "first").unwrap(), 3);
+    assert_eq!(s.save_game(3, "second").unwrap(), 3);
+    let names = |dir: &std::path::Path| -> Vec<String> {
+        let mut v: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(names(&dir), vec!["Save0003"], "no .new or .old folder left");
+    assert_eq!(s.vm.read_save_meta(3).unwrap().description, "second");
+
+    // the new slot cannot be made (a file where its folder goes): the save fails, the old one stays
+    let count = save_count(&mut s);
+    std::fs::write(dir.join("Save0003.new"), "in the way").unwrap();
+    let before = std::fs::metadata(&dir).unwrap().permissions();
+    let mut cannot = before.clone();
+    cannot.set_readonly(true);
+    std::fs::set_permissions(&dir, cannot).unwrap();
+    let failed = s.save_game(3, "third");
+    std::fs::set_permissions(&dir, before).unwrap();
+    if failed.is_ok() {
+        // root writes anywhere: nothing more to see here
+        let _ = std::fs::remove_dir_all(&dir);
+        return;
+    }
+    assert_eq!(s.vm.read_save_meta(3).unwrap().description, "second", "the old slot is whole");
+    assert_eq!(save_count(&mut s), count, "a failed save is not counted");
+
+    // a crash between the renames: the slot moved to .old, the new one never put in place
+    let _ = std::fs::remove_file(dir.join("Save0003.new"));
+    std::fs::rename(dir.join("Save0003"), dir.join("Save0003.old")).unwrap();
+    std::fs::create_dir_all(dir.join("Save0003.new")).unwrap();
+    assert_eq!(s.vm.save_slots(), vec![3], "listing the slots puts the old one back");
+    assert_eq!(names(&dir), vec!["Save0003"]);
+    s.load_game(3).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
