@@ -152,6 +152,26 @@ impl Session {
         (full, win, start)
     }
 
+    /// Where the window was when the game last closed (`AerugoWindowX`/`AerugoWindowY`, the port's own keys beside the
+    /// display settings): the next run opens on that monitor. `None` when never saved.
+    pub fn saved_window_position(&mut self) -> Option<(i32, i32)> {
+        let c = self.vm.reg.config.as_mut()?;
+        let mut num = |k: &str| c.user_value("System", SECTION, k).and_then(|v| v.trim().parse::<i32>().ok());
+        num("AerugoWindowX").zip(num("AerugoWindowY"))
+    }
+
+    /// Remembers the window's position and, in a window, its size (the player may have dragged its edges).
+    pub fn save_window_place(&mut self, position: (i32, i32), d: &Display) {
+        let Some(c) = self.vm.reg.config.as_mut() else { return };
+        c.set("System", SECTION, "AerugoWindowX", &position.0.to_string());
+        c.set("System", SECTION, "AerugoWindowY", &position.1.to_string());
+        if !d.fullscreen {
+            c.set("System", SECTION, "WindowedViewportX", &d.resolution.0.to_string());
+            c.set("System", SECTION, "WindowedViewportY", &d.resolution.1.to_string());
+        }
+        let _ = c.save();
+    }
+
     /// Remembers the display settings in the port's `DeusEx.ini`.
     pub fn save_display(&mut self, d: &Display) {
         let Some(c) = self.vm.reg.config.as_mut() else { return };

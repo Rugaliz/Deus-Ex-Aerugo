@@ -582,8 +582,17 @@ fn run_window_vk(session: &mut Session, map: &str, max_frames: Option<u64>, wind
     use std::ffi::CString;
     let sdl = sdl3::init().map_err(|e| e.to_string())?;
     let video = sdl.video().map_err(|e| e.to_string())?;
-    // the display: its own resolution (in pixels) and video modes
-    let primary = video.get_primary_display().map_err(|e| e.to_string())?;
+    // the display the window opens on: the one it was on when the game last closed (if that monitor is still there),
+    // else the primary one; its own resolution (in pixels) and video modes
+    let saved_at = session.saved_window_position();
+    let on_display = saved_at.and_then(|(x, y)| {
+        video.displays().ok()?.into_iter().find(|d| d.get_bounds().is_ok_and(|b| b.contains_point(sdl3::rect::Point::new(x, y))))
+    });
+    let place = on_display.as_ref().and(saved_at);
+    let primary = match on_display {
+        Some(d) => d,
+        None => video.get_primary_display().map_err(|e| e.to_string())?,
+    };
     let px = |w: i32, h: i32, density: f32| (((w as f32) * density).round() as u32, ((h as f32) * density).round() as u32);
     let native = primary.get_mode().map(|m| px(m.w, m.h, m.pixel_density)).unwrap_or((W * 2, H * 2));
     let modes: Vec<(u32, u32)> = primary.get_fullscreen_modes().unwrap_or_default().iter().map(|m| px(m.w, m.h, m.pixel_density)).collect();
@@ -602,7 +611,12 @@ fn run_window_vk(session: &mut Session, map: &str, max_frames: Option<u64>, wind
     }
     println!("display {}x{}; {} at {}x{}", native.0, native.1, if fullscreen { "fullscreen" } else { "window" }, session.display.borrow().resolution.0, session.display.borrow().resolution.1);
     let mut builder = if fullscreen { video.window(&format!("Deus Ex Aerugo - {map}"), native.0, native.1) } else { video.window(&format!("Deus Ex Aerugo - {map}"), window_size.0, window_size.1) };
-    builder.position_centered().resizable().vulkan();
+    match place {
+        // a fullscreen window goes to the display its position is on
+        Some((x, y)) => builder.position(x, y),
+        None => builder.position_centered(),
+    };
+    builder.resizable().vulkan();
     if fullscreen {
         builder.fullscreen();
     }
@@ -792,6 +806,11 @@ fn run_window_vk(session: &mut Session, map: &str, max_frames: Option<u64>, wind
         let n = drawn_frames - 60;
         let s = t.elapsed().as_secs_f64();
         println!("{n} frames in {s:.2} s: {:.0} fps (GPU {:.2} ms)", n as f64 / s, rt.renderer()?.gpu_ms.unwrap_or(0.0));
+    }
+    // where the window was (the monitor the next run opens on) and the size it was dragged to
+    if max_frames.is_none() {
+        let d = session.display.borrow().clone();
+        session.save_window_place(window.position(), &d);
     }
     // `XGameEngineExt::Destroy`: the windows go before the engine
     session.vm.ui_destroy_all_windows();
